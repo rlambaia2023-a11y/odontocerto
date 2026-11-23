@@ -513,9 +513,19 @@ onForm('newInvite', async d => { const i = await db.insert('clinic_invites', { r
 act('delInvite', async el => { await db.remove('clinic_invites', el.dataset.id); router(); });
 
 /* ---------- acesso do paciente ao portal (gerado pela clínica) ---------- */
+// Conta bloqueada por 5 senhas erradas: só o responsável (owner) libera (unlock_patient_access).
+const lockBox = p => !p.access_locked_at ? '' : html`<div class="card" style="border-color:var(--bad);margin:0 0 12px"><h3 style="margin:0 0 6px;color:var(--bad)">${icon('lock')} Acesso bloqueado</h3>
+  <p class="small" style="margin:0">Bloqueado em ${fDate(p.access_locked_at)} às ${fTime(p.access_locked_at)} depois de 5 senhas erradas seguidas. O paciente não consegue entrar até ser liberado.</p>
+  ${S.me?.role === 'owner' ? html`<p class="tiny muted">Se o paciente não reconhece as tentativas, troque a senha dele antes de liberar.</p><button class="btn primary" data-act="unlockAccess" data-id="${p.id}" data-name="${p.name}">${icon('check')} Desbloquear acesso</button>` : html`<p class="tiny muted" style="margin:6px 0 0">Só o administrador (responsável pela clínica) pode desbloquear.</p>`}</div>`;
+act('unlockAccess', async el => {
+  if (!await confirmBox(`Desbloquear o acesso de ${el.dataset.name}? O contador de senhas erradas volta a zero.`, 'Desbloquear')) return;
+  el.disabled = true;
+  try { await db.rpc('unlock_patient_access', { p_patient: el.dataset.id }); toast('Acesso desbloqueado. O paciente já pode entrar.', 'ok'); closeModal(); router(); }
+  catch (e) { toast(e.message || 'Não foi possível desbloquear.', 'bad'); el.disabled = false; }
+});
 act('patientAccess', async el => {
   const p = await db.get('patients', el.dataset.id);
-  if (p.user_id) return modal('Acesso do paciente', html`<p style="margin-top:0">${icon('check')} <b>${p.name}</b> já tem acesso à área do paciente.</p><p class="small muted">Ele(a) vê consultas, receitas, orçamentos e pode marcar consultas e atualizar contato.</p><div class="row">${isAdmin() ? html`<button class="btn" data-act="genResetLink" data-patient="${p.id}" data-name="${p.name}" data-phone="${p.phone || ''}">${icon('repeat')} Link de nova senha</button>` : ''}<button class="btn danger" data-act="revokeAccess" data-id="${p.id}">Remover acesso</button></div>${patientPassBox(p)}`);
+  if (p.user_id) return modal('Acesso do paciente', html`${lockBox(p)}<p style="margin-top:0">${icon('check')} <b>${p.name}</b> já tem acesso à área do paciente.</p><p class="small muted">Ele(a) vê consultas, receitas, orçamentos e pode marcar consultas e atualizar contato.</p><div class="row">${isAdmin() ? html`<button class="btn" data-act="genResetLink" data-patient="${p.id}" data-name="${p.name}" data-phone="${p.phone || ''}">${icon('repeat')} Link de nova senha</button>` : ''}<button class="btn danger" data-act="revokeAccess" data-id="${p.id}">Remover acesso</button></div>${patientPassBox(p)}`);
   const code = p.portal_code || randCode(); if (!p.portal_code) await db.update('patients', p.id, { portal_code: code });
   const link = `${location.origin}/#/acesso/${code}`;
   modal('Acesso do paciente', html`<p style="margin-top:0">Envie este link para <b>${p.name}</b>. Ao criar a conta, ele(a) passa a ver as próprias consultas, receitas e orçamentos, e pode marcar consultas online.</p>

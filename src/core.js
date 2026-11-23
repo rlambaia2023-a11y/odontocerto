@@ -200,7 +200,7 @@ const db = {
 };
 
 function traduzErro(m) {
-  const map = { 'Invalid login credentials': 'E-mail ou senha incorretos.', 'Email not confirmed': 'Confirme seu e-mail antes de entrar (veja sua caixa de entrada).', 'User already registered': 'Já existe uma conta com esse e-mail.', 'Password should be at least 6 characters': 'A senha precisa ter pelo menos 6 caracteres.' };
+  const map = { 'Invalid login credentials': 'E-mail ou senha incorretos.', 'Email not confirmed': 'Confirme seu e-mail antes de entrar (veja sua caixa de entrada).', 'User already registered': 'Já existe uma conta com esse e-mail.', 'Password should be at least 6 characters': 'A senha precisa ter pelo menos 6 caracteres.', 'User is banned': 'Sua conta foi bloqueada depois de 5 senhas erradas. Só o administrador da clínica pode liberar o acesso: fale com a clínica.' };
   for (const k in map) if (String(m).includes(k)) return map[k];
   if (/Database error saving new user/i.test(m)) return 'Não foi possível concluir o cadastro: confira o código de convite/acesso ou o link da clínica.';
   if (/row-level security/i.test(m)) return 'Sua conta não tem permissão para salvar isso. Saia e entre de novo com a conta da clínica (se outra pessoa entrou ou saiu neste navegador, a sessão muda em todas as abas).';
@@ -217,7 +217,22 @@ const Auth = {
     return data;
   },
   store(d) { LS.set('pepmh_auth', { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: Date.now() + (d.expires_in || 3600) * 1000, user: d.user }); },
-  async signIn(email, password) { const d = await Auth.call('token?grant_type=password', { email, password }); Auth.store(d); LS.set('pepmh_mode', 'remote'); },
+  async signIn(email, password) {
+    let d; try { d = await Auth.call('token?grant_type=password', { email, password }); } catch (e) { await Auth.guardFail(email, e); throw e; }
+    Auth.store(d); LS.set('pepmh_mode', 'remote');
+    // login certo zera o contador de senhas erradas (só conta de paciente tem contador)
+    fetch(CFG.url + '/rest/v1/rpc/login_guard_ok', { method: 'POST', headers: { apikey: CFG.key, Authorization: 'Bearer ' + d.access_token, 'Content-Type': 'application/json' }, body: '{}' }).catch(() => { });
+  },
+  // Segurança do acesso do paciente: senha errada é contada no banco (login_guard_fail). Na 3ª e na 4ª vem o aviso;
+  // na 5ª a conta é bloqueada e só o administrador (responsável) libera, pela ficha do paciente.
+  async guardFail(email, e) {
+    if (/bloqueada depois de 5 senhas/.test(e.message)) { e.guard = { locked: true }; return; }
+    if (e.message !== 'E-mail ou senha incorretos.') return;
+    let g; try { const r = await fetch(CFG.url + '/rest/v1/rpc/login_guard_fail', { method: 'POST', headers: { apikey: CFG.key, Authorization: 'Bearer ' + CFG.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_email: String(email).trim() }) }); g = r.ok ? await r.json() : null; } catch { g = null; }
+    if (!g?.tracked) return;
+    if (g.locked) { e.message = 'Sua conta foi bloqueada depois de 5 senhas erradas. Só o administrador da clínica pode liberar o acesso: fale com a clínica.'; e.guard = g; return; }
+    if (g.fails >= 3) { e.message = `E-mail ou senha incorretos. Atenção: esta foi a ${g.fails}ª tentativa errada. ${g.remaining === 1 ? 'Resta 1 tentativa' : 'Restam ' + g.remaining + ' tentativas'}: depois disso sua conta será bloqueada e só o administrador da clínica poderá liberar o acesso. Se não lembra a senha, use "Esqueci minha senha".`; e.guard = g; }
+  },
   // Paciente (clínica/código) e equipe (convite): cria a conta já confirmada pela função "signup", sem depender do
   // e-mail de confirmação do Supabase (que tem limite de envios por hora e travava o cadastro com "muitas tentativas").
   async signUp(email, password, meta, redirect = '/') {

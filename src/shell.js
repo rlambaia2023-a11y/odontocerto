@@ -223,7 +223,11 @@ onForm('ptSignup', async d => {
 });
 act('enterDemo', async el => { LS.set('pepmh_mode', 'demo'); LS.set('pepmh_demo_user', el.dataset.u); Demo.load(); location.hash = '#/'; await boot(); });
 act('demoBookPage', () => { LS.set('pepmh_mode', 'demo'); LS.del('pepmh_demo_user'); Demo.load(); location.hash = '#/agendar/demonstracao'; });
-onForm('login', async d => { await Auth.signIn(d.email, d.password); await boot(); });
+onForm('login', async d => {
+  try { await Auth.signIn(d.email, d.password); }
+  catch (e) { if (e.guard) { modal(e.guard.locked ? 'Conta bloqueada' : 'Atenção: sua conta pode ser bloqueada', html`<p style="margin-top:0">${e.message}</p>`); return; } throw e; }
+  await boot();
+});
 onForm('signup', async d => {
   const meta = { full_name: d.full_name };
   if (d.type === 'clinica') Object.assign(meta, { profession: d.profession, clinic_name: d.clinic_name, council_number: d.council_number, council_uf: (d.council_uf || '').toUpperCase() });

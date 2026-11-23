@@ -32,7 +32,7 @@ route('/paciente/:id', async ({ id }, q) => {
       <a class="btn accent" href="#/prescrever?p=${p.id}">${icon('pill')} Prescrever</a>
       <button class="btn" data-act="teleForPatient" data-id="${p.id}">${icon('video')} Teleconsulta</button>` : html`<button class="btn primary" data-act="apptForPatient" data-id="${p.id}" data-name="${p.name}">${icon('cal')} Agendar</button>`}
       <button class="btn" data-act="newReturn" data-id="${p.id}">${icon('alarm')} Retorno</button>
-      <button class="btn" data-act="patientAccess" data-id="${p.id}">${icon(p.user_id ? 'check' : 'globe')} ${p.user_id ? 'Tem acesso' : 'Acesso online'}</button>
+      <button class="btn ${p.access_locked_at ? 'danger' : ''}" data-act="patientAccess" data-id="${p.id}">${icon(p.access_locked_at ? 'lock' : p.user_id ? 'check' : 'globe')} ${p.access_locked_at ? 'Acesso bloqueado' : p.user_id ? 'Tem acesso' : 'Acesso online'}</button>
       ${isClinical() ? html`<button class="btn" data-act="printRecord" data-id="${p.id}">${icon('print')} Imprimir</button>` : ''}
       ${isClinical() && showDental() ? html`<button class="btn" data-act="anesPatient" data-id="${p.id}">${icon('tooth')} Anestesia</button>
       <button class="btn" data-act="consentPatient" data-id="${p.id}">${icon('file')} Consentimento</button>
