@@ -9,7 +9,7 @@ const rest = async (q: string, init: RequestInit = {}) => { const r = await admi
 const patch = (q: string, body: unknown) => rest(q, { method: 'PATCH', body: JSON.stringify(body), headers: { Prefer: 'return=minimal' } });
 const b64 = (buf: ArrayBuffer) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 const send = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: J });
-const APP = 'https://pepmh-web-production.up.railway.app';
+const APP = 'https://mhcuidar.com.br';
 // sala real do Meet (ex.: https://meet.google.com/abc-defg-hij)
 const MEET_RE = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
 const OLD_SCRIPT = 'O script do Google da clínica está desatualizado e não cria o Meet. Em Configurações → Google, copie o código novo, cole no Apps Script e rode "instalar".';

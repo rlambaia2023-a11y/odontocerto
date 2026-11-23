@@ -38,6 +38,7 @@ Gerado por `python scripts/make_icons.py` (requer Pillow) em `src/icons/` (SVG e
 - `scripts/build.py` junta tudo em um único servidor Bun (`dist/index.tsx`).
 - Banco de dados e login: Supabase (Postgres + RLS por clínica). Projeto `pepmh`.
 - Hospedagem: Railway (Dockerfile).
+- Endereço oficial: https://mhcuidar.com.br (DNS no Cloudflare em "DNS only", apontando para o Railway). Com a variável `CANONICAL_HOST=mhcuidar.com.br` no Railway, o endereço antigo `*.up.railway.app` e o `www` redirecionam para ele. Todo push no branch `pepmh` publica sozinho no domínio.
 
 ## Variáveis de ambiente
 - `SUPABASE_URL` – URL do projeto Supabase
