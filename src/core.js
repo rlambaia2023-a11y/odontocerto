@@ -226,7 +226,10 @@ const Auth = {
       catch { const e = new Error('Sem conexão com a internet.'); e.net = true; throw e; }
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(traduzErro(j.message || j.msg || 'Não foi possível criar a conta.'));
-      await Auth.signIn(String(email).trim(), password); return true;
+      await Auth.signIn(String(email).trim(), password);
+      // paciente recém-cadastrado: o código de confirmação do e-mail sai automaticamente na primeira tela (pages-portal: evAuto)
+      if (meta.patient_code || meta.book_slug) LS.set('pepmh_ev_auto', 1);
+      return true;
     }
     const d = await Auth.call('signup?redirect_to=' + encodeURIComponent(location.origin + redirect), { email, password, data: meta }); if (d.access_token) { Auth.store(d); LS.set('pepmh_mode', 'remote'); return true; } return false;
   },

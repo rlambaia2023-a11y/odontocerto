@@ -136,13 +136,14 @@ onForm('completeProfile', async d => {
   if (profileMissing(S.patient).length) throw new Error('Não deu para salvar tudo. Fale com a clínica para conferir seu cadastro.');
   S.me.full_name = S.patient.name; toast('Cadastro completo! Agenda liberada.', 'ok'); router();
 });
-/* ---------- e-mail validado por código: obrigatório para consulta online (o link do Meet vai por e-mail) ---------- */
-const EV = { email: null, sent: false };
+/* ---------- e-mail validado por código: enviado logo após o cadastro; obrigatório para consulta online (o link do Meet vai por e-mail) ---------- */
+const EV = { email: null, sent: false, auto: false };
 const needsEmailCheck = () => S.mode === 'patient' && S.patient && !S.patient.email_verified_at && !isDemo();
 function emailVerifyCard(ctx) {
   const email = EV.email || S.patient?.email || '';
+  if (!EV.auto && !EV.sent && LS.get('pepmh_ev_auto')) { EV.auto = true; setTimeout(() => evAuto(ctx), 0); }
   return html`<div class="card" style="border-color:var(--warn)"><h2 style="margin-top:0">${icon('send')} Confirme seu e-mail</h2>
-    <p class="small">O link da consulta online é enviado para ${email ? html`<b>${email}</b>` : 'o seu e-mail'}. Para garantir que ele chegue, confirme o e-mail com um código de 6 números.</p>
+    <p class="small">Para ativar seu cadastro, confirme ${email ? html`<b>${email}</b>` : 'o seu e-mail'} com o código de 6 números que enviamos para ele. É por esse e-mail que chegam o link da consulta online e os avisos da clínica.</p>
     ${EV.sent ? html`<p class="small" style="color:var(--ok)">Código enviado. Ele chega em até 5 minutos pelo e-mail da clínica (veja também spam e promoções).</p>` : ''}
     <form data-form="evConfirm" class="row" style="gap:8px;align-items:flex-end"><input type="hidden" name="ctx" value="${ctx}">
       <label class="f" style="flex:1;min-width:140px"><span>Código</span><input class="in" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" required></label>
@@ -150,6 +151,13 @@ function emailVerifyCard(ctx) {
     <div class="row" style="margin-top:10px"><button class="btn sm" data-act="evSend" data-ctx="${ctx}">${icon('send')} ${EV.sent ? 'Enviar outro código' : 'Enviar código'}</button>${ctx === 'home' ? html`<a class="small" href="#/meus-dados">E-mail errado? Corrija em Meus dados</a>` : ''}</div></div>`;
 }
 const evRender = ctx => ctx === 'book' ? bkRender() : router();
+// envio automático do código logo após o cadastro (uma vez); se falhar, o botão "Enviar código" continua disponível
+async function evAuto(ctx) {
+  LS.del('pepmh_ev_auto');
+  try { const r = await db.rpc('request_email_code'); EV.email = r?.email || EV.email; if (r?.verified) { if (S.patient) S.patient.email_verified_at = new Date().toISOString(); } else EV.sent = true; }
+  catch (e) { toast(e.message || 'Não deu para enviar o código. Toque em "Enviar código".', 'bad'); return; }
+  if (document.querySelector('[data-form=evConfirm]')) evRender(ctx);
+}
 act('evSend', async el => {
   el.disabled = true;
   try { const r = await db.rpc('request_email_code'); EV.email = r?.email || EV.email; if (r?.verified) { if (S.patient) S.patient.email_verified_at = new Date().toISOString(); toast('Seu e-mail já está confirmado.', 'ok'); } else { EV.sent = true; toast('Código enviado. Chega em até 5 minutos.', 'ok'); } }
