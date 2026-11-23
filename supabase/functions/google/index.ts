@@ -3,7 +3,7 @@
 // busca a cada 5 minutos pela função google-bridge.
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-const APP_ORIGINS = ['https://pepmh-web-production.up.railway.app', 'http://localhost:4173'];
+const APP_ORIGINS = ['https://pepmh-web-production.up.railway.app', 'https://mhcuidar.com.br', 'https://www.mhcuidar.com.br', 'http://localhost:4173'];
 const APP = APP_ORIGINS[0];
 const cors = (origin: string | null) => ({
   'Access-Control-Allow-Origin': origin && APP_ORIGINS.includes(origin) ? origin : APP,

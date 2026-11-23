@@ -21,11 +21,15 @@ const csp = [
 ].join("; ");
 const sec = { "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Permissions-Policy": "camera=(), microphone=(), geolocation=()" };
 const manifest = JSON.stringify({ name: "PEPMH", short_name: "PEPMH", start_url: "/", display: "standalone", background_color: "#f4f6f9", theme_color: "#0b57b3", lang: "pt-BR", icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }, { src: "/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/icon-512.png", sizes: "512x512", type: "image/png" }, { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }] });
+const CANON = String(Bun.env.CANONICAL_HOST || "").trim().toLowerCase();
 Bun.serve({
   port: Number(Bun.env.PORT || 3000),
   fetch(req) {
-    const { pathname } = new URL(req.url);
+    const { pathname, search, host } = new URL(req.url);
     if (pathname === "/health") return new Response("ok");
+    // domínio oficial: com CANONICAL_HOST definido no Railway (ex.: mhcuidar.com.br), qualquer outro endereço
+    // (o *.up.railway.app antigo, o www) redireciona para ele mantendo o caminho; o navegador mantém o #/... da página
+    if (CANON && host !== CANON) return new Response(null, { status: 301, headers: { Location: "https://" + CANON + pathname + search } });
     if (pathname === "/icon.svg") return new Response(ICON, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
     const png = PNGS[pathname.slice(1)];
     if (png) return new Response(png, { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" } });
