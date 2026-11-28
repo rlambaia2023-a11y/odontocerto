@@ -359,13 +359,48 @@ function toast(msg, kind = '') {
 function modal(title, body, { wide = false, footer = '' } = {}) {
   closeModal();
   const m = document.createElement('div'); m.className = 'modal-bg'; m.id = 'modal';
-  m.innerHTML = fv(html`<div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true"><header><h2>${title}</h2><button class="iconbtn" style="color:var(--ink-2)" data-act="closeModal" aria-label="Fechar">${icon('x')}</button></header><div class="body">${body}</div>${footer ? html`<footer>${footer}</footer>` : ''}</div>`);
+  // toda janela tem o X fixo no topo e, se não trouxer um botão próprio de fechar/cancelar, ganha um "Fechar" no rodapé
+  const hasClose = /data-act="(closeModal|cfNo|closeAfterOpen)"/.test(String(body) + String(footer));
+  const foot = footer ? html`${footer}${hasClose ? '' : html`<button class="btn ghost" data-act="closeModal">Fechar</button>`}` : hasClose ? '' : html`<button class="btn ghost" data-act="closeModal">Fechar</button>`;
+  m.innerHTML = fv(html`<div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true"><header><h2>${title}</h2><button class="iconbtn modal-x" data-act="closeModal" aria-label="Fechar" title="Fechar">${icon('x')}</button></header><div class="body">${body}</div>${foot ? html`<footer>${foot}</footer>` : ''}</div>`);
   m.addEventListener('mousedown', e => { if (e.target === m) closeModal(); });
   document.body.appendChild(m); const f = m.querySelector('input:not([type=hidden]),select,textarea'); f && setTimeout(() => f.focus(), 30);
   return m;
 }
 function closeModal() { document.getElementById('modal')?.remove(); }
 act('closeModal', closeModal);
+// Esc fecha a janela de cima (primeiro a barra do PDF, depois o popup)
+document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (document.getElementById('pdfbar')) return closePdfBar(); if (document.getElementById('modal')) closeModal(); });
+
+/* ===== Download seguro =====
+   No iPhone/iPad e no app instalado (tela cheia) o navegador abre o PDF por cima do sistema, sem barra,
+   sem voltar e sem fechar: a página fica travada. Nesses aparelhos o arquivo não abre sozinho; aparece
+   uma barra com Salvar/compartilhar, Abrir e Fechar (X), e o PEPMH continua na tela. */
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true;
+const navTrap = () => isIOS() || (isStandalone() && matchMedia('(pointer:coarse)').matches);
+const PB = { blob: null, name: '', url: '' };
+function rawDownload(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+function saveBlob(blob, name) {
+  if (!navTrap()) return rawDownload(blob, name);
+  closePdfBar(); if (PB.url) URL.revokeObjectURL(PB.url);
+  Object.assign(PB, { blob, name, url: URL.createObjectURL(blob) });
+  const bar = document.createElement('div'); bar.id = 'pdfbar'; bar.className = 'pdfbar'; bar.setAttribute('role', 'dialog'); bar.setAttribute('aria-label', 'Arquivo pronto');
+  bar.innerHTML = fv(html`<div class="pdfbar-in"><span class="grow"><b>Arquivo pronto</b><span class="tiny muted" style="display:block;word-break:break-all">${name}</span></span>
+    <button class="btn primary sm" data-act="pbShare">${icon('down')} Salvar / compartilhar</button><button class="btn sm" data-act="pbOpen">${icon('file')} Abrir</button>
+    <button class="iconbtn modal-x" data-act="pbClose" aria-label="Fechar" title="Fechar">${icon('x')}</button></div>`);
+  document.body.appendChild(bar);
+}
+function closePdfBar() { document.getElementById('pdfbar')?.remove(); }
+act('pbClose', closePdfBar);
+act('pbShare', async () => {
+  if (!PB.blob) return;
+  const f = new File([PB.blob], PB.name, { type: PB.blob.type || 'application/pdf' });
+  if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: f.name }); closePdfBar(); } catch (e) { if (e.name !== 'AbortError') toast('Não consegui compartilhar: ' + e.message, 'bad'); } return; }
+  rawDownload(PB.blob, PB.name); closePdfBar();
+});
+// abre numa aba separada (no app instalado vira janela com "OK"/"Concluído"), nunca por cima do PEPMH
+act('pbOpen', () => { if (!PB.url) return; const w = window.open(PB.url, '_blank'); if (!w) ACT.pbShare(); });
 
 /* ===== Visualizador de anexos (exames, comprovantes, pós-consulta): abrir, baixar e imprimir ===== */
 const FV = { url: '', name: '', type: '', title: '' };
@@ -386,7 +421,13 @@ async function fileViewer(title, src, { type = '', name = '' } = {}) {
   modal(title, preview, { wide: true, footer: html`<button class="btn" data-act="fvOpen">${icon('file')} Abrir em nova aba</button><button class="btn" data-act="fvDown">${icon('down')} Baixar</button><button class="btn primary" data-act="fvPrint">${icon('print')} Imprimir</button>` });
 }
 act('fvOpen', () => { if (!FV.url) return; const w = window.open(FV.url, '_blank'); if (!w) ACT.fvDown(); });
-act('fvDown', () => { if (!FV.url) return; const a = document.createElement('a'); a.href = FV.url; a.download = FV.name; document.body.appendChild(a); a.click(); a.remove(); });
+act('fvDown', async () => {
+  if (!FV.url) return; const blob = await (await fetch(FV.url)).blob();
+  if (!navTrap()) return rawDownload(blob, FV.name);
+  const f = new File([blob], FV.name, { type: FV.type || blob.type });
+  if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: f.name }); } catch (e) { if (e.name !== 'AbortError') toast(e.message, 'bad'); } return; }
+  rawDownload(blob, FV.name);
+});
 act('fvPrint', () => {
   if (!FV.url) return;
   if (fvTouch() && !/^image\//.test(FV.type)) { ACT.fvOpen(); return toast('Abrimos o PDF. Para imprimir, use o menu do leitor (⋮ ou compartilhar → Imprimir).'); }

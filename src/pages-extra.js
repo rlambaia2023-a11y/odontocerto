@@ -115,14 +115,15 @@ async function signPanel(d) {
   const mine = isDemo() || d.professional_id === Auth.userId();
   if (d.signed_file_path) return html`<div class="pill ok">Assinado com certificado ICP-Brasil em ${fDT(d.signed_at)}</div>
     <div class="row" style="margin-top:12px"><button class="btn ok" data-act="downloadSigned" data-id="${d.id}">${icon('down')} Baixar PDF assinado</button><a class="btn" href="https://validar.iti.gov.br" target="_blank" rel="noopener">Validar no ITI</a></div>`;
-  if (!mine) return html`<p class="small">Só <b>${d.professional_name || 'o profissional que emitiu'}</b> pode assinar este documento, com o certificado dele.</p>`;
+  if (!mine) return html`<p class="small">Só <b>${d.professional_name || 'o profissional que emitiu'}</b> pode assinar este documento, com o certificado dele.</p>
+    <div class="row wrap"><button class="btn" data-act="pdfDoc" data-id="${d.id}">${icon('down')} Baixar PDF (sem assinatura)</button><button class="btn" data-act="printDocId" data-id="${d.id}">${icon('print')} Imprimir</button></div>`;
   const wa = `https://wa.me/?text=${encodeURIComponent('Assinar no PEPMH: ' + signUrl(d.id))}`;
   if (!isPhone()) {
     const dir = await SignDir.get();
     return html`${d.rx_type === 'controle_especial' ? CONTROL_NOTE : ''}
     <div class="docprev" style="margin:0 0 12px">Código de verificação: <b>${d.verify_code || '—'}</b></div>
     <ol class="small" style="padding-left:18px;margin:0 0 10px"><li>Clique em <b>Assinar no computador</b>: o PDF abre no Acrobat.</li><li>No Acrobat, <b>Usar um certificado → Assinar digitalmente</b>, escolha o certificado da AC VALID (VIDaaS Connect) e salve.</li><li>O PEPMH encontra o arquivo assinado e libera para a paciente sozinho.</li></ol>
-    <div class="row wrap"><button class="btn primary" data-act="desktopSign" data-id="${d.id}">${icon('check')} Assinar no computador</button><button class="btn" data-act="pickSignDir" data-id="${d.id}">${icon('file')} ${dir ? 'Trocar pasta' : 'Ativar pasta'}</button><button class="btn ghost" data-act="signPcSetup">Configurar (uma vez)</button></div>
+    <div class="row wrap"><button class="btn primary" data-act="desktopSign" data-id="${d.id}">${icon('check')} Assinar no computador</button><button class="btn" data-act="pickSignDir" data-id="${d.id}">${icon('file')} ${dir ? 'Trocar pasta' : 'Ativar pasta'}</button><button class="btn" data-act="pdfDoc" data-id="${d.id}">${icon('down')} Baixar PDF</button><button class="btn ghost" data-act="signPcSetup">Configurar (uma vez)</button></div>
     <p class="tiny muted" style="margin:6px 0 0">Pasta vigiada: <b id="signdirname">${dir ? dir.name : 'nenhuma'}</b>${SignDir.supported() ? '' : ' · este navegador não vigia pastas; use Chrome ou Edge'}</p>
     <div style="margin-top:10px"><span id="signstatus" class="pill gray" style="white-space:normal">Pronto para assinar.</span></div>
     <div id="signdrop" data-id="${d.id}" class="signdrop">Ou arraste o PDF assinado para cá<br><label class="btn sm" style="margin-top:8px">${icon('up')} Escolher arquivo<input type="file" accept="application/pdf" id="signedpdf" hidden data-change="signedPicked" data-id="${d.id}"></label></div>

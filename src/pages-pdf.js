@@ -129,7 +129,6 @@ async function buildDocPdf({ doc, patient, prof, clinic }) {
   return new Blob([pdf.output()], { type: 'application/pdf' });
 }
 const pdfName = (doc, patient) => `${(DOCT[doc.doc_type]?.[0] || 'documento')}-${(patient.name || '').split(' ')[0] || 'paciente'}-${fDate(doc.created_at || new Date()).replace(/\//g, '-')}`.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '-').toLowerCase() + '.pdf';
-function saveBlob(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 async function docBundle(docId) {
   const doc = await db.get('documents', docId); const patient = S.mode === 'patient' ? S.patient : await db.get('patients', doc.patient_id);
   const prof = S.members.find(m => m.user_id === doc.professional_id) || { full_name: doc.professional_name };

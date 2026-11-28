@@ -65,7 +65,7 @@ act('rcDown', async el => {
   const { r, name, src } = await rcFile(el.dataset.id);
   const blob = typeof src === 'string' ? await (await fetch(src)).blob() : src, type = r.file_type || blob.type || '';
   const ext = /^image\//.test(type) ? (type.split('/')[1] || 'jpg').replace('jpeg', 'jpg') : 'pdf';
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.${ext}`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  saveBlob(blob, `${name}.${ext}`);
 });
 async function confirmReceipt(r) {
   const by = isDemo() ? null : Auth.userId(), now = new Date().toISOString();
