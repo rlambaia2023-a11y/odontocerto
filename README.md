@@ -97,3 +97,11 @@ O paciente anexa pelo portal (Tratamentos e pagamentos, Minhas consultas). A equ
 
 ## Protocolo de exames pré-operatórios
 Em **Prescrições → Solicitação de exames**, o botão **+ Pré-operatório** marca o protocolo da clínica: hemograma completo, coagulograma completo, glicemia de jejum, TGO (AST), TGP (ALT), ureia, creatinina, sódio, potássio, sumário de urina (urina tipo 1/EAS), radiografia de tórax em PA e perfil e eletrocardiograma. Se a indicação clínica estiver vazia, ela é preenchida com "Avaliação pré-operatória".
+
+## Entrar com Face ID (biometria do aparelho)
+Atalho **opcional** de entrada: a senha continua valendo e as regras de cadastro obrigatório não mudam.
+- **Ativar:** em **Meus dados** (paciente) ou **Configurações** (equipe) → "Ativar Face ID neste aparelho". Precisa estar logado com senha. Conta com senha provisória não ativa, e paciente com cadastro obrigatório incompleto (nome, CPF, nascimento, e-mail, celular com WhatsApp) também não.
+- **Entrar:** na tela de entrada, "Entrar com Face ID ou digital". Funciona com Face ID/Touch ID (iPhone, iPad, Mac), digital ou rosto (Android) e Windows Hello. Conta bloqueada por senha errada continua bloqueada.
+- **Responsável (master):** em **Editar paciente** → "Face ID do paciente" e na **Equipe** (botão "Face ID") vê os aparelhos de qualquer pessoa da clínica e remove um ou todos. A senha não muda.
+- **Privacidade (LGPD):** usa passkeys (WebAuthn). O rosto/digital nunca sai do aparelho; o banco guarda só a chave pública (`user_passkeys`).
+- Banco: migração `20261130_face_id_passkeys.sql`. Servidor: função `supabase/functions/passkey` (sem verificação de JWT no gateway; ela confere a sessão por conta própria). As chaves ficam presas ao domínio `mhcuidar.com.br`.

@@ -176,7 +176,7 @@ function renderAuth(mode = 'login') {
         <label class="f"><span>Senha</span><input class="in" type="password" name="password" required autocomplete="current-password"></label>
         <button class="btn primary block" type="submit">Entrar</button>
         <button class="btn ghost block small" type="button" data-act="forgot">Esqueci minha senha</button>
-      </form>` : html`
+      </form>${faceIdLoginButton()}` : html`
       <label class="f"><span>Quero…</span><select class="in" data-change="suType">
         <option value="paciente" ${t === 'paciente' ? 'selected' : ''}>Sou paciente</option>
         <option value="clinica" ${t === 'clinica' ? 'selected' : ''}>Sou médico(a) ou dentista</option>
