@@ -89,6 +89,10 @@ label.f>span i{color:var(--bad);font-style:normal}
 .in,select.in,textarea.in{width:100%;height:42px;border:1px solid #d5dce5;border-radius:10px;padding:0 12px;background:#fff;outline:none}
 textarea.in{height:auto;min-height:90px;padding:10px 12px;resize:vertical}
 .in:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-50)}
+.pw{position:relative;display:block}
+.pw>.in{padding-right:44px}
+.pw-tg{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:36px;height:34px;display:grid;place-items:center;border:0;background:transparent;color:var(--ink-3);border-radius:8px;cursor:pointer}
+.pw-tg:hover,.pw-tg:focus-visible{color:var(--brand);background:var(--brand-50);outline:none}
 .check{display:flex;align-items:center;gap:8px;font-size:.9rem;cursor:pointer}
 .check input{width:18px;height:18px;accent-color:var(--brand)}
 .search{position:relative}

@@ -315,6 +315,40 @@ document.addEventListener('submit', async e => {
 document.addEventListener('input', e => { const el = e.target.closest('[data-input]'); if (el && INPUTS[el.dataset.input]) INPUTS[el.dataset.input](el, e); });
 document.addEventListener('change', e => { const el = e.target.closest('[data-change]'); if (el && INPUTS[el.dataset.change]) INPUTS[el.dataset.change](el, e); });
 
+/* ---------- Senha: botão mostrar/ocultar em todo campo de senha (equipe e pacientes) ---------- */
+const PW_EYE = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const PW_EYE_OFF = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.4 0-10-7-10-7a18.5 18.5 0 0 1 5.1-5.9M9.9 5.2A9.6 9.6 0 0 1 12 5c6.4 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M2 2l20 20"/></svg>';
+function pwEnhance(root) {
+  (root.querySelectorAll ? root.querySelectorAll('input[type=password]:not([data-pw])') : []).forEach(inp => {
+    inp.dataset.pw = '1';
+    const wrap = document.createElement('span'); wrap.className = 'pw';
+    inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'pw-tg'; b.tabIndex = 0;
+    b.setAttribute('aria-label', 'Mostrar senha'); b.title = 'Mostrar senha'; b.innerHTML = PW_EYE;
+    wrap.appendChild(b);
+  });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('.pw-tg'); if (!b) return;
+  e.preventDefault();
+  const inp = b.parentNode.querySelector('input'); if (!inp) return;
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  const lbl = show ? 'Ocultar senha' : 'Mostrar senha';
+  b.setAttribute('aria-label', lbl); b.title = lbl; b.innerHTML = show ? PW_EYE_OFF : PW_EYE;
+  b.setAttribute('aria-pressed', String(show));
+});
+// Ao enviar o formulário, volta a ocultar (evita o navegador salvar/mostrar como texto)
+document.addEventListener('submit', e => e.target.querySelectorAll?.('input[data-pw]').forEach(i => {
+  i.type = 'password';
+  const b = i.parentNode.querySelector('.pw-tg');
+  if (b) { b.innerHTML = PW_EYE; b.title = 'Mostrar senha'; b.setAttribute('aria-label', 'Mostrar senha'); b.setAttribute('aria-pressed', 'false'); }
+}), true);
+new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => n.nodeType === 1 && (n.matches?.('input[type=password]') ? pwEnhance(n.parentNode) : pwEnhance(n))))).observe(document.documentElement, { childList: true, subtree: true });
+document.addEventListener('DOMContentLoaded', () => pwEnhance(document));
+pwEnhance(document);
+
 /* ---------- CEP: preenche endereço, cidade e UF (ViaCEP, com BrasilAPI de reserva) ---------- */
 const fCEP = v => { const d = onlyDigits(v).slice(0, 8); return d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5) : d; };
 async function lookupCEP(cep) {
