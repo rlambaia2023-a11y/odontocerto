@@ -4,6 +4,16 @@ Prontuário eletrônico e gestão de consultório odontológico.
 
 **Módulos:** início com próximo paciente, agenda (dia/semana, conflitos, confirmação por WhatsApp), pacientes, prontuário (resumo automático, anamnese versionada, odontograma permanente/misto/decíduo com CPO-D, periograma, exame clínico extra/intraoral, evolução, plano de tratamento com orçamento e cobrança, documentos, financeiro, retornos), prescrições e laudos (receituário simples e de controle especial, atestado, declaração, carta, exames, cirurgia, laudo, modelos, checagem de alergia), financeiro, precificador, convênios, relatórios, estoque, marketing (aniversariantes, recall, campanhas), CRM, central de ideias e configurações. Inclui modo demonstração com dados fictícios.
 
+## Pré-natal (`#/pre-natal`)
+Acompanhamento da gestação para profissionais de saúde (secretária e paciente não acessam; bloqueado por RLS). Painel com gestantes ativas, alto risco, alertas e partos previstos em 30 dias; aba **Pré-natal** no prontuário com:
+- Datação por DUM (Naegele) ou pelo 1º ultrassom (preferido quando informado): idade gestacional, trimestre e DPP.
+- Antecedentes (G/P/A, cesáreas), tipo sanguíneo e Rh, classificação de risco com fatores de risco.
+- Consultas: peso, PA, altura uterina, BCF, edema, apresentação, movimentos fetais, queixas e conduta; próxima consulta pelo calendário do MS (mensal até 28 sem, quinzenal até 36, semanal depois) e lembrete por WhatsApp.
+- Ganho de peso com faixa recomendada pelo IMC pré-gestacional (IOM 2009) e gráfico.
+- Checklist de exames por trimestre e de vacinas (dTpa, hepatite B, influenza, covid-19, VSR, anti-D se Rh negativo) com prazos.
+- Alertas de apoio à decisão: PA ≥ 140/90 (e ≥ 160/110), BCF fora de 110–160, altura uterina fora de IG ± 3 cm, movimentos fetais reduzidos, 41/42 semanas, anti-D pendente, retorno atrasado e exames vencidos.
+- Banco: tabelas `prenatal_pregnancies` e `prenatal_visits` (migração `supabase/migrations/20261204_prenatal.sql`).
+
 ## Dietas e exercícios (`#/guia`)
 Guia para a equipe e para o paciente: 8 dietas (prato equilibrado, mediterrânea, MIND, DASH, low carb, cetogênica, cetogênica mediterrânea, jejum intermitente), receitas ricas em proteína, planos semanais de exercício (iniciante, intermediário e avançado) com treino de força em casa, cuidados com tirzepatida e sinais de alerta, suplementos, calculadoras (IMC, água, proteína, gasto calórico e meta) e dica do dia. A equipe envia qualquer conteúdo ao paciente pelo WhatsApp.
 

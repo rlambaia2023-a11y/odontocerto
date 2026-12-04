@@ -52,7 +52,7 @@ const IC = {
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9', sparkle: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8z',
   leaf: 'M11 20A7 7 0 0 1 4 13c0-6 6-9 16-9 0 10-3 16-9 16zM4 21c3-6 7-9 11-11', dumb: 'M6 7v10M3 9v6M18 7v10M21 9v6M6 12h12',
   calc: 'M5 3h14v18H5zM8 7h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 18h8', drop: 'M12 3s7 7.5 7 12a7 7 0 0 1-14 0c0-4.5 7-12 7-12z',
-  scale: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 9a4 4 0 0 1 8 0zM12 9l1.5-2', receipt: 'M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6M9 16h3', up: 'M12 19V5M5 12l7-7 7 7', wa: 'M3 21l1.7-5A9 9 0 1 1 8 19.3zM9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2-2l.8-1-1-2z',
+  baby: 'M12 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8 21v-4a4 4 0 0 1 8 0v4M7 13c-1.5 0-3-1-3-3M17 13c1.5 0 3-1 3-3', scale: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 9a4 4 0 0 1 8 0zM12 9l1.5-2', receipt: 'M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6M9 16h3', up: 'M12 19V5M5 12l7-7 7 7', wa: 'M3 21l1.7-5A9 9 0 1 1 8 19.3zM9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.4-2-1-1 .8a4 4 0 0 1-2-2l.8-1-1-2z',
 };
 const icon = (n, cls = '') => raw(`<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n] || IC.file}"/></svg>`);
 
@@ -181,8 +181,8 @@ const Demo = {
   async updateWhere(t, eq, patch) { const d = Demo.load(); let last; (d[t] || []).forEach(r => { if (Demo.match(r, { eq })) { Object.assign(r, patch); last = r; } }); Demo.save(d); return last && { ...last }; },
   async removeWhere(t, eq) {
     const d = Demo.load(); const gone = (d[t] || []).filter(r => Demo.match(r, { eq })).map(r => r.id); d[t] = (d[t] || []).filter(r => !Demo.match(r, { eq }));
-    const cascade = { patients: ['appointments', 'anamneses', 'evolutions', 'odontogram', 'treatment_plans', 'documents', 'return_alerts', 'dental_records'], treatment_plans: ['treatment_items'], stock_items: ['stock_movements'] };
-    (cascade[t] || []).forEach(ct => { const fk = t === 'patients' ? 'patient_id' : t === 'treatment_plans' ? 'plan_id' : 'item_id'; d[ct] = (d[ct] || []).filter(r => !gone.includes(r[fk])); });
+    const cascade = { patients: ['appointments', 'anamneses', 'evolutions', 'odontogram', 'treatment_plans', 'documents', 'return_alerts', 'dental_records', 'prenatal_pregnancies', 'prenatal_visits'], prenatal_pregnancies: ['prenatal_visits'], treatment_plans: ['treatment_items'], stock_items: ['stock_movements'] };
+    (cascade[t] || []).forEach(ct => { const fk = t === 'patients' ? 'patient_id' : t === 'treatment_plans' ? 'plan_id' : t === 'prenatal_pregnancies' ? 'pregnancy_id' : 'item_id'; d[ct] = (d[ct] || []).filter(r => !gone.includes(r[fk])); });
     Demo.save(d); return null;
   },
 };
