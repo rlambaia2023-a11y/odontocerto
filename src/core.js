@@ -371,7 +371,7 @@ document.addEventListener('input', async e => {
       addr.value = `${c.street}, ${c.district ? ' – ' + c.district : ''}`; addr.dataset.cepFill = addr.value;
       addr.focus(); addr.setSelectionRange(c.street.length + 2, c.street.length + 2);
     }
-    toast(c.street ? 'Endereço preenchido pelo CEP. Complete o número.' : 'Cidade preenchida pelo CEP. Complete o endereço.', 'ok');
+    toast(!addr ? 'Cidade preenchida pelo CEP.' : c.street ? 'Endereço preenchido pelo CEP. Complete o número.' : 'Cidade preenchida pelo CEP. Complete o endereço.', 'ok');
   } catch (err) { delete el.dataset.cepDone; toast(err.message === 'nf' ? 'CEP não encontrado. Confira os números.' : 'Não consegui buscar o CEP agora. Preencha o endereço à mão.', 'bad'); }
 });
 function formData(f) {

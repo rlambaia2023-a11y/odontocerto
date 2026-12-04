@@ -86,13 +86,9 @@ function patientSignupFields() {
     <label class="f"><span>Data de nascimento <i>*</i></span><input class="in" type="date" name="birth_date" required max="${ymd(new Date())}"></label>
     <label class="f"><span>Sexo <i>*</i></span><select class="in" name="sex" required><option value="">Escolha</option><option value="F">Feminino</option><option value="M">Masculino</option><option value="O">Outro</option></select></label>
     <label class="f"><span>CPF <i>*</i></span><input class="in" name="cpf" required inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></label>
-    <label class="f"><span>RG</span><input class="in" name="rg"></label>
     <label class="f"><span>Celular (WhatsApp) <i>*</i></span><input class="in" name="phone" required inputmode="tel" autocomplete="tel" placeholder="(75) 99999-9999"></label>
-    <label class="f"><span>Profissão</span><input class="in" name="occupation"></label>
     <label class="f"><span>CEP <i>*</i></span><input class="in" name="zip" required inputmode="numeric" maxlength="9" placeholder="00000-000" autocomplete="postal-code"></label>
     <div class="grid g2" style="gap:8px"><label class="f"><span>Cidade <i>*</i></span><input class="in" name="city" required></label><label class="f"><span>UF <i>*</i></span><input class="in" name="state" required maxlength="2" style="text-transform:uppercase"></label></div>
-    <label class="f" style="grid-column:1/-1"><span>Endereço (rua, número, bairro) <i>*</i></span><input class="in" name="address" required autocomplete="street-address"></label>
-    <label class="f" style="grid-column:1/-1"><span>Alergias ou problemas de saúde que a clínica deve saber</span><input class="in" name="alerts" placeholder="Ex.: alergia a dipirona, hipertensão"></label>
     <label class="f" style="grid-column:1/-1"><span>Qual tipo de consulta? <i>*</i></span><select class="in" name="consult_type" required><option value="">Escolha</option>${CONSULT_TYPES.map(t => html`<option>${t}</option>`)}</select></label>
     <label class="f"><span>E-mail <i>*</i></span><input class="in" type="email" name="email" required autocomplete="email"></label>
     <label class="f"><span>Crie uma senha (mín. 6) <i>*</i></span><input class="in" type="password" name="password" minlength="6" required autocomplete="new-password"></label>
@@ -107,9 +103,32 @@ function patientSignupMeta(d, slug, via) {
   if (!d.birth_date || d.birth_date > ymd(new Date()) || d.birth_date < '1900-01-01') throw new Error('Confira a data de nascimento.');
   if (!CONSULT_TYPES.includes(d.consult_type)) throw new Error('Escolha o tipo de consulta.');
   const t = v => (v || '').trim() || null;
-  return { full_name: t(d.full_name), birth_date: d.birth_date || null, sex: d.sex || null, cpf: onlyDigits(d.cpf), rg: t(d.rg), phone: onlyDigits(d.phone), occupation: t(d.occupation),
-    zip: onlyDigits(d.zip), city: t(d.city), state: (d.state || '').trim().toUpperCase() || null, address: t(d.address), insurance: t(d.insurance), origin: t(d.origin),
-    guardian_name: t(d.guardian_name), alerts: t(d.alerts), consult_type: d.consult_type, book_slug: slug, signup_via: via };
+  return { full_name: t(d.full_name), birth_date: d.birth_date || null, sex: d.sex || null, cpf: onlyDigits(d.cpf), phone: onlyDigits(d.phone),
+    zip: onlyDigits(d.zip), city: t(d.city), state: (d.state || '').trim().toUpperCase() || null, insurance: t(d.insurance), origin: t(d.origin),
+    guardian_name: t(d.guardian_name), consult_type: d.consult_type, book_slug: slug, signup_via: via };
+}
+/* ---------- confirmação obrigatória de alergias/problemas de saúde antes de cada consulta ---------- */
+// Vai no motivo da consulta (a equipe vê na agenda) e, se mudou, vira nova versão da ficha de saúde (a checagem de alergia da receita usa).
+function healthCheckFields() {
+  const known = S.mode === 'patient' ? (S.patient?.alerts || '').trim() : '';
+  return html`<div class="card" style="background:var(--warn-50);border-color:var(--warn);padding:12px">
+    <p class="small" style="margin:0 0 8px"><b>Você tem alergias ou problemas de saúde que a clínica deve saber? <i>*</i></b></p>
+    ${known ? html`<p class="tiny muted" style="margin:0 0 8px">No seu cadastro consta: ${known}</p>` : ''}
+    <div class="row" style="gap:18px"><label class="check"><input type="radio" name="health_has" value="nao" required> Não</label><label class="check"><input type="radio" name="health_has" value="sim" required> Sim</label></div>
+    <label class="f" style="margin-top:8px"><span>Se sim, quais?</span><input class="in" name="health_info" value="${known}" placeholder="Ex.: alergia a dipirona, hipertensão"></label></div>`;
+}
+function healthCheckRead(d) {
+  if (d.health_has !== 'sim' && d.health_has !== 'nao') throw new Error('Responda se você tem alergias ou problemas de saúde.');
+  const info = (d.health_info || '').trim();
+  if (d.health_has === 'sim' && !info) throw new Error('Escreva quais alergias ou problemas de saúde você tem.');
+  return { has: d.health_has === 'sim', info: d.health_has === 'sim' ? info : '' };
+}
+const healthReason = (h, reason) => [`Alergias/problemas de saúde: ${h.has ? h.info : 'nega'}`, (reason || '').trim()].filter(Boolean).join(' · ');
+async function healthCheckSave(h) {
+  if (!S.patient?.id) return;
+  const last = (await db.list('anamneses', { eq: { patient_id: S.patient.id }, order: 'created_at.desc', limit: 1 }))[0]; const a = last?.data || {};
+  if ((a.alergias || '').trim() === h.info && (last || !h.has)) return; // nada mudou
+  await db.insert('anamneses', { patient_id: S.patient.id, data: { ...a, alergias: h.info, preenchido_pelo_paciente: true, confirmado_antes_da_consulta: new Date().toISOString() }, created_by: isDemo() ? null : Auth.userId() });
 }
 /* ---------- cadastro mínimo obrigatório para liberar a agenda: nome, CPF, nascimento, e-mail, celular com WhatsApp (e a senha da conta) ---------- */
 const profileMissing = p => [!(p?.name || '').trim() && 'nome completo', !p?.cpf && 'CPF', !p?.birth_date && 'data de nascimento', !p?.email && 'e-mail', onlyDigits(p?.phone).length < 10 && 'celular com WhatsApp'].filter(Boolean);
@@ -242,6 +261,7 @@ function bookingBody() {
       <div class="tip">${icon(online ? 'video' : 'cal')}<span><b>${fLong(new Date(BK.slot.starts_at))} às ${fTime(BK.slot.starts_at)}</b> · ${MOD[BK.slot.modality]} com ${BK.pro.full_name}${online ? ' · ' + BRL(ONLINE_FEE) : ''}</span></div>
       <form data-form="bkConfirm" class="stack" style="margin-top:12px">
         <label class="f"><span>Motivo da consulta (opcional)</span><textarea class="in" name="reason" rows="2" placeholder="Conte rapidamente o que está sentindo ou o que precisa"></textarea></label>
+        ${staff ? '' : healthCheckFields()}
         ${online ? html`<div class="card" style="background:#fafbfc;padding:12px"><p class="small" style="margin:0">${TCLE(BK.pro.profession)}</p><label class="check" style="margin-top:10px"><input type="checkbox" name="consent" required> Li e aceito o termo de consentimento para teleconsulta</label></div>
           <div class="card" style="background:var(--warn-50);border-color:var(--warn);padding:12px"><div class="small">${payTermsText(BK.slot.starts_at)}</div><label class="check" style="margin-top:10px"><input type="checkbox" name="terms" required> Li e aceito as condições de pagamento da consulta online</label></div>` : ''}
         ${staff ? html`<div class="pill warn" style="white-space:normal">Você está conectado(a) como profissional da clínica. Para testar como paciente, saia da conta ou use outro navegador.</div>`
@@ -265,6 +285,7 @@ act('bkDay', el => { BK.date = el.dataset.d; BK.slot = null; bkRender(); });
 act('bkSlot', el => { BK.slot = { starts_at: el.dataset.s, modality: el.dataset.m }; bkRender(); document.querySelector('[data-form=bkConfirm]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
 act('bkAuth', el => { BK.auth = el.dataset.a; bkRender(); });
 onForm('bkConfirm', async d => {
+  d.health = healthCheckRead(d); d.reason = healthReason(d.health, d.reason);
   if (S.mode !== 'patient') {
     if (isDemo()) { const u = 'demo-p-' + uid().slice(0, 8); LS.set('pepmh_demo_user', u); LS.set('pepmh_demo_signup', { full_name: d.full_name || 'Paciente demonstração', phone: d.phone, email: d.email, birth_date: d.birth_date || null }); }
     else if (BK.auth === 'login') await Auth.signIn(d.email, d.password);
@@ -280,12 +301,13 @@ async function bkBook(d) {
   try { r = await db.rpc('book_appointment', { p_slug: BK.slug, p_professional: BK.pro.user_id, p_start: BK.slot.starts_at, p_modality: BK.slot.modality, p_reason: d.reason || null, p_consent: !!d.consent, p_terms: !!d.terms }); }
   catch (e) {
     // consulta online exige e-mail confirmado: confirma aqui mesmo e conclui o agendamento em seguida
-    if (/Confirme seu e-mail/.test(e.message || '')) { BK.form = { reason: d.reason, consent: d.consent, terms: d.terms }; BK.verify = true; bkRender(); window.scrollTo(0, 0); return; }
+    if (/Confirme seu e-mail/.test(e.message || '')) { BK.form = { reason: d.reason, consent: d.consent, terms: d.terms, health: d.health }; BK.verify = true; bkRender(); window.scrollTo(0, 0); return; }
     throw e;
   }
   BK.form = null;
   BK.done = { ...BK.slot, id: r.appointment_id, fee: r.fee || (BK.slot.modality === 'online' ? ONLINE_FEE : null), meeting_url: r.meeting_url, pending: !!r.pending, pro: BK.pro };
   if (S.mode !== 'patient') { S.clinic = null; document.getElementById('view')?.remove(); try { await loadContext(); } catch { } }
+  if (d.health) { try { await healthCheckSave(d.health); } catch { } } // já foi no motivo da consulta; a ficha é complemento
   bkRender(); window.scrollTo(0, 0);
   const hb = document.querySelector('.topbar .btn'); if (hb) { hb.textContent = 'Minha área'; hb.removeAttribute('data-act'); hb.setAttribute('href', '#/'); hb.addEventListener('click', e => { e.preventDefault(); ACT.bkGoHome(); }); }
 }
@@ -391,9 +413,9 @@ proute('/agendar', async () => {
     <form data-form="reqAppt" class="stack"><label class="f"><span>Profissional</span><select class="in" name="professional_id"><option value="">Qualquer um</option>${S.members.map(m => html`<option value="${m.user_id}">${m.full_name} · ${m.specialty || PROF[m.profession] || ''}</option>`)}</select></label>
     <div class="grid g2"><label class="f"><span>Data preferida</span><input class="in" type="date" name="preferred_date" min="${ymd(new Date())}"></label><label class="f"><span>Período</span><select class="in" name="period">${Object.entries(PERIOD).map(([k, v]) => html`<option value="${k}">${v}</option>`)}</select></label></div>
     <label class="f"><span>Tipo de consulta</span><select class="in" name="modality"><option value="presencial">Presencial</option><option value="online">Online (vídeo pelo Google Meet)</option></select></label>
-    <label class="f"><span>Motivo</span><textarea class="in" name="reason" rows="3"></textarea></label><button class="btn primary" type="submit">Enviar pedido</button></form></div>`;
+    <label class="f"><span>Motivo</span><textarea class="in" name="reason" rows="3"></textarea></label>${healthCheckFields()}<button class="btn primary" type="submit">Enviar pedido</button></form></div>`;
 }, 'agendar');
-onForm('reqAppt', async d => { await db.insert('appointment_requests', { patient_id: S.patient.id, professional_id: nz(d.professional_id), preferred_date: nz(d.preferred_date), period: d.period, modality: d.modality, reason: nz(d.reason) }); toast('Pedido enviado! A clínica vai confirmar com você.', 'ok'); go('#/consultas'); });
+onForm('reqAppt', async d => { const h = healthCheckRead(d); await db.insert('appointment_requests', { patient_id: S.patient.id, professional_id: nz(d.professional_id), preferred_date: nz(d.preferred_date), period: d.period, modality: d.modality, reason: healthReason(h, d.reason) }); try { await healthCheckSave(h); } catch { } toast('Pedido enviado! A clínica vai confirmar com você.', 'ok'); go('#/consultas'); });
 
 proute('/consultas', async () => {
   const p = S.patient, now = Date.now();
