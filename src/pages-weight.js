@@ -156,13 +156,13 @@ function wTreatForm(p, t) {
       <label class="f"><span>Vencimento</span><input class="in" type="date" name="data_vencimento" value="${t.data_vencimento || ''}"></label>
       <label class="f"><span>Situação</span><select class="in" name="status_pagamento">${[['pendente', 'Pendente'], ['pago', 'Pago'], ['atrasado', 'Atrasado']].map(([k, l]) => html`<option value="${k}" ${t.status_pagamento === k ? 'selected' : ''}>${l}</option>`)}</select></label></div>
     <label class="f"><span>Observações</span><textarea class="in" name="observacoes" rows="2">${t.observacoes || ''}</textarea></label>
-    <div class="row"><label class="check"><input type="checkbox" name="ativo" ${t.ativo ? 'checked' : ''}> Em tratamento</label><label class="check"><input type="checkbox" name="lembrete_ativo" ${t.lembrete_ativo ? 'checked' : ''}> Enviar lembretes</label></div>
+    <div class="row"><label class="check"><input type="checkbox" name="ativo" ${t.ativo ? 'checked' : ''}> Em tratamento</label><label class="check"><input type="checkbox" name="lembrete_ativo" ${t.lembrete_ativo ? 'checked' : ''}> Enviar lembretes</label><label class="check"><input type="checkbox" name="paciente_remarca" ${t.paciente_remarca !== false ? 'checked' : ''}> Paciente pode alterar a próxima aplicação</label></div>
     <button class="btn primary" type="submit">Salvar</button></form>`;
 }
 onForm('wSaveTreat', async d => {
   const n = k => { if (d[k] === '') return null; const x = parseMoney(d[k]); if (!isFinite(x)) throw new Error('Confira os números.'); return x; };
   let alt = n('altura'); if (alt > 3) alt = alt / 100;
-  const row = { patient_id: d.patient_id, medication: d.medication || 'Tirzepatida', dose_inicial: nz(normDose(d.dose_inicial)), dose_atual: nz(normDose(d.dose_atual || d.dose_inicial)), data_inicio: nz(d.data_inicio), frequencia_dias: Math.max(1, Math.round(n('frequencia_dias') || 7)), proxima_aplicacao: nz(d.proxima_aplicacao), peso_inicial: n('peso_inicial'), peso_meta: n('peso_meta'), altura: alt, valor_mensalidade: n('valor_mensalidade'), data_vencimento: nz(d.data_vencimento), status_pagamento: d.status_pagamento, observacoes: nz(d.observacoes), ativo: !!d.ativo, lembrete_ativo: !!d.lembrete_ativo };
+  const row = { patient_id: d.patient_id, medication: d.medication || 'Tirzepatida', dose_inicial: nz(normDose(d.dose_inicial)), dose_atual: nz(normDose(d.dose_atual || d.dose_inicial)), data_inicio: nz(d.data_inicio), frequencia_dias: Math.max(1, Math.round(n('frequencia_dias') || 7)), proxima_aplicacao: nz(d.proxima_aplicacao), peso_inicial: n('peso_inicial'), peso_meta: n('peso_meta'), altura: alt, valor_mensalidade: n('valor_mensalidade'), data_vencimento: nz(d.data_vencimento), status_pagamento: d.status_pagamento, observacoes: nz(d.observacoes), ativo: !!d.ativo, lembrete_ativo: !!d.lembrete_ativo, paciente_remarca: !!d.paciente_remarca };
   if (row.peso_inicial != null && (row.peso_inicial < 20 || row.peso_inicial > 400)) throw new Error('Peso inicial fora do esperado.');
   if (row.data_inicio && row.data_inicio > ymd(addDays(new Date(), 1))) throw new Error('A data de início não pode ser no futuro.');
   if (d.id) {
@@ -211,7 +211,7 @@ TABRENDER.emagrecimento = async (p, q) => {
         <div class="li"><span class="grow">Medicação</span><b>${tr.medication || 'Tirzepatida'}</b></div>
         <div class="li"><span class="grow">Dose atual</span><b>${tr.dose_atual || '—'}</b>${tr.dose_inicial && tr.dose_inicial !== tr.dose_atual ? html`<span class="tiny muted">começou com ${tr.dose_inicial}</span>` : ''}</div>
         <div class="li"><span class="grow">Frequência</span><b>a cada ${tr.frequencia_dias || 7} dias</b></div>
-        <div class="li"><span class="grow">Próxima aplicação</span>${ap ? html`<span class="pill ${ap[0]}">${ap[1]}</span>` : '—'}</div>
+        <div class="li"><span class="grow">Próxima aplicação</span>${ap ? html`<span class="pill ${ap[0]}">${ap[1]}</span>` : '—'}${tr.remarcado_pelo_paciente_em ? html`<span class="tiny muted">alterada pelo paciente em ${fDate(String(tr.remarcado_pelo_paciente_em).slice(0, 10))}</span>` : ''}</div>
         <div class="li"><span class="grow">Início</span><span>${tr.data_inicio ? fDate(tr.data_inicio) : '—'}</span></div>
         <div class="li"><span class="grow">Situação</span><span class="pill ${tr.ativo ? 'ok' : 'gray'}">${tr.ativo ? 'em tratamento' : 'encerrado'}</span></div>
       </div>
@@ -266,7 +266,7 @@ onForm('wSaveDose', async d => {
   const dose = normDose(d.dose); if (!dose) throw new Error('Informe a dose.');
   await db.insert('dose_logs', { patient_id: d.patient_id, data_aplicacao: d.data, dose, local_aplicacao: nz(d.local), observacao: nz(d.obs), aplicado_por: isDemo() ? null : Auth.userId() });
   const next = ymd(addDays(parseYmd(d.data), +d.freq || 7)); const t = await db.get('weight_treatments', d.tid);
-  await db.update('weight_treatments', d.tid, { dose_atual: dose, proxima_aplicacao: !t.proxima_aplicacao || next > t.proxima_aplicacao || d.data >= ymd(new Date()) ? next : t.proxima_aplicacao, ativo: true });
+  await db.update('weight_treatments', d.tid, { dose_atual: dose, proxima_aplicacao: !t.proxima_aplicacao || next > t.proxima_aplicacao || d.data >= ymd(new Date()) ? next : t.proxima_aplicacao, remarcado_pelo_paciente_em: null, ativo: true });
   if (d.item_id) { const p = await db.get('patients', d.patient_id); await db.insert('stock_movements', { item_id: d.item_id, kind: 'saida', quantity: 1, note: `Aplicação · ${p?.name || ''}`, created_by: isDemo() ? null : Auth.userId() }); updateNotif(); }
   closeModal(); toast(`Aplicação registrada. Próxima: ${fDate(next)}.`, 'ok'); router();
 });
@@ -311,7 +311,8 @@ proute('/meu-tratamento', async () => {
   const s = weightStats(tr, logs); const ap = appState(tr);
   return html`<div class="pagehead"><div><h1>Meu tratamento</h1><div class="muted small">${tr.medication || 'Tirzepatida'} · ${S.clinic.name}</div></div></div>
   <div class="grid g3">
-    <div class="card kpi"><div class="l">Próxima aplicação</div><div class="v" style="font-size:1.3rem">${tr.proxima_aplicacao ? fDate(tr.proxima_aplicacao) : '—'}</div>${ap && ap[0] !== 'gray' ? html`<span class="pill ${ap[0]}">${ap[1]}</span>` : ''}</div>
+    <div class="card kpi"><div class="l">Próxima aplicação</div><div class="v" style="font-size:1.3rem">${tr.proxima_aplicacao ? fDate(tr.proxima_aplicacao) : '—'}</div>${ap && ap[0] !== 'gray' ? html`<span class="pill ${ap[0]}">${ap[1]}</span>` : ''}
+      ${tr.ativo && tr.paciente_remarca !== false ? html`<button class="btn sm" style="margin-top:8px" data-act="wMyReschedule" data-id="${tr.id}" data-d="${tr.proxima_aplicacao || ''}">${icon('edit')} Alterar data</button>` : ''}</div>
     <div class="card kpi"><div class="l">Dose atual</div><div class="v" style="font-size:1.3rem">${tr.dose_atual || '—'}</div><div class="tiny muted">a cada ${tr.frequencia_dias || 7} dias</div></div>
     <div class="card kpi"><div class="l">Você já perdeu</div><div class="v" style="font-size:1.3rem;color:${s.lost > 0 ? 'var(--ok)' : 'inherit'}">${s.lost > 0 ? num1(s.lost) + ' kg' : '—'}</div><div class="tiny muted">${kg(s.ini)} → ${kg(s.cur)}</div></div></div>
   <div style="margin-top:14px">${tipCard()}</div>
@@ -328,3 +329,25 @@ onForm('wMyWeight', async d => {
   await db.insert('weight_logs', { patient_id: S.patient.id, data: d.data || ymd(new Date()), peso, observacao: nz(d.observacao), registrado_pelo_paciente: true });
   toast('Peso enviado. Obrigada!', 'ok'); router();
 });
+/* Paciente remarca a própria próxima aplicação (regras validadas também na função do banco) */
+act('wMyReschedule', async el => {
+  const T = ymd(new Date()), max = ymd(addDays(new Date(), 30)), cur = el.dataset.d;
+  modal('Alterar próxima aplicação', html`<form data-form="wMyResched" class="stack"><input type="hidden" name="id" value="${el.dataset.id}">
+    <label class="f"><span>Nova data <i>*</i></span><input class="in" type="date" name="data" min="${T}" max="${max}" value="${cur && cur >= T && cur <= max ? cur : T}" required></label>
+    <p class="tiny muted" style="margin:0">Você pode escolher uma data de hoje até 30 dias. A clínica é avisada da mudança. Dúvida sobre atrasar ou adiantar a dose? Fale com a clínica antes.</p>
+    <button class="btn primary" type="submit">Salvar nova data</button></form>`);
+});
+onForm('wMyResched', async d => {
+  const T = ymd(new Date()), max = ymd(addDays(new Date(), 30));
+  if (!d.data || d.data < T) throw new Error('Escolha uma data a partir de hoje.');
+  if (d.data > max) throw new Error('Escolha uma data em até 30 dias.');
+  await db.rpc('patient_reschedule_application', { p_id: d.id, p_data: d.data });
+  closeModal(); toast(`Próxima aplicação marcada para ${fDate(d.data)}.`, 'ok'); router();
+});
+/* modo demonstração: mesmas regras da função do banco */
+DemoRPC.patient_reschedule_application = async ({ p_id, p_data }) => {
+  const t = (await Demo.list('weight_treatments', { eq: { id: p_id } }))[0]; if (!t) throw new Error('Tratamento não encontrado.');
+  if (!t.ativo) throw new Error('Este tratamento está encerrado.');
+  if (t.paciente_remarca === false) throw new Error('A clínica não liberou a alteração da data. Fale com a clínica.');
+  await Demo.updateWhere('weight_treatments', { id: p_id }, { proxima_aplicacao: p_data, remarcado_pelo_paciente_em: new Date().toISOString() });
+};
