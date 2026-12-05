@@ -47,7 +47,7 @@ async function myCheckinSection(tr) {
       <label class="f"><span>Queixas ou dúvidas</span><textarea class="in" name="queixas" rows="3" placeholder="Conte como foi a semana: apetite, enjoo, intestino, sono…"></textarea></label>
       <button class="btn primary" type="submit">${icon('send')} Enviar para a clínica</button></form>`
     : html`<div class="tip" style="margin-top:12px">${icon('check')}<span>${thisWeek ? 'Você já enviou o acompanhamento desta semana. O próximo libera na segunda-feira.' : 'Você já mandou os 4 acompanhamentos deste mês. Até o mês que vem!'}</span></div>`}
-    ${list.length ? html`<h3 style="margin:18px 0 8px">Meus envios</h3><div class="ckgrid">${list.slice(0, 8).map(c => html`<div>${ckPhotoBox(c)}<div class="tiny" style="margin-top:4px"><b>${fDate(c.data)}</b>${c.dose ? ' · ' + c.dose : ''}${c.peso ? ' · ' + kg(c.peso) : ''}</div>${c.resposta ? html`<div class="tiny" style="color:var(--brand)">Clínica: ${c.resposta}</div>` : c.reviewed_at ? html`<div class="tiny" style="color:var(--ok)">visto pela clínica</div>` : ''}</div>`)}</div>` : ''}
+    ${list.length ? html`<h3 style="margin:18px 0 8px">Meus envios</h3><div class="ckgrid">${list.slice(0, 8).map(c => html`<div>${ckPhotoBox(c)}<div class="tiny" style="margin-top:4px"><b>${fDate(c.data)}</b>${c.dose ? ' · ' + c.dose : ''}${c.peso ? ' · ' + kg(c.peso) : ''}${c.edited_at ? html` <span class="muted">(editado)</span>` : ''}</div>${c.resposta ? html`<div class="tiny" style="color:var(--brand)">Clínica: ${c.resposta}</div>` : c.reviewed_at ? html`<div class="tiny" style="color:var(--ok)">visto pela clínica</div>` : ''}<button class="btn sm ghost" style="margin-top:4px" data-act="ckEdit" data-id="${c.id}">${icon('edit')} Editar</button></div>`)}</div>` : ''}
     <p class="tiny muted" style="margin-bottom:0">Sintoma forte (vômitos que não param, dor abdominal intensa, falta de ar, desmaio)? Não espere o acompanhamento: procure atendimento ou fale com a clínica agora.</p></div>`;
 }
 onForm('sendCheckin', async (d, f) => {
@@ -65,6 +65,52 @@ onForm('sendCheckin', async (d, f) => {
   toast(r.ok || r.demo ? 'Enviado! A clínica recebe o aviso por e-mail.' : 'Enviado! A clínica vai ver no sistema.', 'ok');
   router();
 });
+
+/* paciente corrige um envio (data, dose, peso, sintomas, queixas e, se quiser, a foto) */
+act('ckEdit', async el => {
+  const c = await db.get('weight_checkins', el.dataset.id); if (!c) return toast('Acompanhamento não encontrado.', 'err');
+  const sel = c.sintomas || [];
+  modal('Editar acompanhamento', html`<form data-form="ckEdit" class="stack"><input type="hidden" name="id" value="${c.id}">
+    <div class="grid g3"><label class="f"><span>Data</span><input class="in" type="date" name="data" value="${c.data}" max="${ymd(new Date())}" required></label>
+      <label class="f"><span>Dose aplicada</span><input class="in" name="dose" list="ckdoses2" value="${c.dose || ''}" placeholder="2,5 mg"></label>
+      <label class="f"><span>Peso (kg)</span><input class="in" name="peso" inputmode="decimal" value="${c.peso != null ? String(c.peso).replace('.', ',') : ''}" placeholder="82,5"></label></div>
+    <datalist id="ckdoses2">${WDOSES.map(x => html`<option>${x}</option>`)}</datalist>
+    <div class="f"><span>Sentiu algo esta semana?</span><div class="row" style="gap:6px 14px;margin-top:4px">${SINTOMAS.map(s => html`<label class="check small"><input type="checkbox" name="sintomas" data-multi="1" value="${s}" ${sel.includes(s) ? 'checked' : ''}> ${s}</label>`)}</div></div>
+    <label class="f"><span>Queixas ou dúvidas</span><textarea class="in" name="queixas" rows="3">${c.queixas || ''}</textarea></label>
+    <label class="f"><span>Trocar a foto (opcional)</span><input class="in" type="file" name="photo" accept="image/*"></label>
+    <p class="tiny muted" style="margin:0">Ao salvar, a clínica vê o acompanhamento de novo como atualizado.</p>
+    <button class="btn primary" type="submit">${icon('check')} Salvar alterações</button></form>`, { wide: true });
+});
+onForm('ckEdit', async (d, f) => {
+  const peso = d.peso ? parseMoney(d.peso) : null; if (peso != null && !(peso >= 20 && peso <= 400)) throw new Error('Confira o peso (entre 20 e 400 kg).');
+  if (!d.data || d.data > ymd(new Date())) throw new Error('A data não pode ser no futuro.');
+  const file = f.querySelector('[name=photo]').files[0]; const p = S.patient;
+  const args = { p_id: d.id, p_data: d.data, p_dose: normDose(d.dose || '') || '', p_peso: peso, p_queixas: d.queixas || '', p_sintomas: d.sintomas || [], p_photo_path: null };
+  if (file) {
+    if (file.size > 25 * 1024 * 1024) throw new Error('Foto muito grande.');
+    const blob = await shrinkPhoto(file);
+    if (isDemo()) args.photo_data = await blobToData(blob);
+    else { args.p_photo_path = `${S.clinic.id}/${p.id}/${d.id}-${Date.now()}.jpg`; await Remote.upload('progress-photos', args.p_photo_path, blob); }
+  }
+  await db.rpc('patient_update_checkin', args);
+  closeModal(); toast('Acompanhamento atualizado.', 'ok'); router();
+});
+/* modo demonstração: mesmas regras da função do banco */
+DemoRPC.patient_update_checkin = async ({ p_id, p_data, p_dose, p_peso, p_queixas, p_sintomas, photo_data }) => {
+  const c = (await Demo.list('weight_checkins', { eq: { id: p_id } }))[0]; if (!c) throw new Error('Acompanhamento não encontrado.');
+  const others = (await Demo.list('weight_checkins', { eq: { patient_id: c.patient_id } })).filter(x => x.id !== c.id);
+  const wk = s => ymd(weekStart(parseYmd(s)));
+  if (others.some(x => wk(x.data) === wk(p_data))) throw new Error('Já existe um acompanhamento nessa semana. Escolha outra data.');
+  if (others.filter(x => x.data.slice(0, 7) === p_data.slice(0, 7)).length >= 4) throw new Error('Esse mês já tem 4 acompanhamentos. Escolha outra data.');
+  const patch = { data: p_data, dose: p_dose || null, peso: p_peso, queixas: p_queixas || null, sintomas: p_sintomas || [], edited_at: new Date().toISOString(), reviewed_at: null, reviewed_by: null };
+  if (photo_data) patch.photo_data = photo_data;
+  await Demo.updateWhere('weight_checkins', { id: p_id }, patch);
+  const lg = (await Demo.list('weight_logs', { eq: { patient_id: c.patient_id, data: c.data } })).find(l => l.registrado_pelo_paciente && l.observacao === 'Acompanhamento semanal');
+  if (lg && p_peso == null) await Demo.removeWhere('weight_logs', { id: lg.id });
+  else if (lg) await Demo.updateWhere('weight_logs', { id: lg.id }, { data: p_data, peso: p_peso });
+  else if (p_peso != null) await db.insert('weight_logs', { patient_id: c.patient_id, data: p_data, peso: p_peso, observacao: 'Acompanhamento semanal', registrado_pelo_paciente: true });
+  return { ...c, ...patch };
+};
 
 /* ---------- prontuário: o que o paciente mandou ---------- */
 async function staffCheckins(p) {
