@@ -6,7 +6,7 @@ const NAV = [
   ['sep', 'Gestão'], ['financeiro', '#/financeiro', 'money', 'Financeiro'], ['contabil', '#/contabil', 'calc', 'Contábil', 'clin'], ['precificador', '#/precificador', 'tag', 'Precificador'],
   ['convenios', '#/convenios', 'building', 'Convênios'], ['relatorios', '#/relatorios', 'chart', 'Relatórios'], ['estoque', '#/estoque', 'box', 'Estoque'],
   ['sep', 'Relacionamento'], ['marketing', '#/marketing', 'mega', 'Marketing'], ['crm', '#/crm', 'crm', 'CRM'], ['ideias', '#/ideias', 'bulb', 'Central de ideias'],
-  ['sep', ''], ['config', '#/configuracoes', 'gear', 'Configurações'],
+  ['sep', ''], ['ajuda', '#/ajuda', 'chat', 'Preciso de ajuda', 'ajuda'], ['suporte', '#/suporte-remoto', 'globe', 'Pedidos de suporte', 'sup'], ['config', '#/configuracoes', 'gear', 'Configurações'],
 ];
 const PNAV = [
   ['inicio', '#/', 'home', 'Início'], ['agendar', '#/agendar', 'plus', 'Marcar consulta'], ['consultas', '#/consultas', 'cal', 'Minhas consultas'],
@@ -17,6 +17,7 @@ const PNAV = [
 let NOTIF = { count: 0, items: [] };
 
 function renderShell(active) {
+  S.nav = active;
   const app = document.getElementById('app'); const patient = S.mode === 'patient'; const hasLogo = !!safeLogo(S.clinic.logo_url);
   if (!document.getElementById('view')) {
     applyTheme(S.clinic);
@@ -35,9 +36,9 @@ function renderShell(active) {
     <div class="shell"><nav class="side" id="side"></nav><div class="scrim" data-act="toggleMenu"></div><main id="view"></main></div>`);
     if (hasLogo) document.getElementById('side').classList.add('withfoot');
     if (!isDemo()) Sync.count().then(() => Sync.pending && navigator.onLine && Sync.flush());
-    if (!patient) { updateNotif(); clearInterval(window.__notifT); window.__notifT = setInterval(() => { if (!document.hidden && document.getElementById('bellbtn')) updateNotif(); }, 60000); }
+    if (!patient) { updateNotif(); checkSuporte(); clearInterval(window.__notifT); window.__notifT = setInterval(() => { if (!document.hidden && document.getElementById('bellbtn')) updateNotif(); }, 60000); }
   }
-  const items = patient ? PNAV : NAV.filter(n => (n[4] !== 'clin' || isClinical()) && (n[4] !== 'dent' || (isClinical() && showDental())) && (!ADM_NAV.includes(n[0]) || isAdmin())).filter((n, i, a) => !(n[0] === 'sep' && n[1] === 'Gestão' && !isAdmin()));
+  const items = patient ? PNAV : NAV.filter(n => (n[4] !== 'sup' || S.suporte) && (n[4] !== 'ajuda' || CFG.suporte) && (n[4] !== 'clin' || isClinical()) && (n[4] !== 'dent' || (isClinical() && showDental())) && (!ADM_NAV.includes(n[0]) || isAdmin())).filter((n, i, a) => !(n[0] === 'sep' && n[1] === 'Gestão' && !isAdmin()));
   document.getElementById('side').innerHTML = fv(html`${items.map(n => n[0] === 'sep' ? html`<div class="sep"></div>${n[1] ? html`<div class="label">${n[1]}</div>` : ''}` : html`<a href="${n[1]}" class="${active === n[0] ? 'on' : ''}">${icon(n[2])}<span>${n[3]}</span>${n[0] === 'online' && NOTIF.pending ? html`<span class="pill accent" style="margin-left:auto">${NOTIF.pending}</span>` : ''}</a>`)}
     ${safeLogo(S.clinic.logo_url) ? html`<div class="sidefoot">${brandLogo(S.clinic)}<span class="tiny muted">${[S.clinic.city, S.clinic.state].filter(Boolean).join('/')}${S.clinic.phone ? ' · ' + fPhone(S.clinic.phone) : ''}</span><span class="tiny muted">sistema PEPMH</span></div>` : ''}`);
 }

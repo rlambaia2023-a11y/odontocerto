@@ -54,6 +54,14 @@ Gerado por `python scripts/make_icons.py` (requer Pillow) em `src/icons/` (SVG e
 - `SUPABASE_URL` – URL do projeto Supabase
 - `SUPABASE_KEY` – chave publicável (anon/publishable)
 
+- `TEAMVIEWER_TOKEN` – token de script do TeamViewer (só no servidor, nunca no front-end)
+- `SUPORTE_ADMINS` – ID de usuário (Supabase) de quem atende o suporte
+- `SUPORTE_WHATSAPP` – (opcional) número que recebe o aviso do pedido
+- `TEAMVIEWER_GRUPO` – (opcional) grupo do TeamViewer onde os pedidos são criados; sem ele, usa o primeiro
+
+## Suporte remoto (`#/ajuda` e `#/suporte-remoto`)
+A equipe pede ajuda em `#/ajuda` e libera o próprio computador pelo link do TeamViewer (vale 4 h). Só quem está em `SUPORTE_ADMINS` vê a fila e atende. As máquinas da conta TeamViewer não aparecem no sistema. Teste do token: `bun scripts/testar-teamviewer.ts`.
+
 ## Desenvolvimento
 ```bash
 python3 scripts/build.py
