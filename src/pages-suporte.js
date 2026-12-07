@@ -11,6 +11,7 @@ async function checkSuporte() {
   if (isDemo() || !CFG.suporte || !isOwner()) return;
   try { S.suporte = !!(await suporteApi('status')).ok; renderShell(S.nav); } catch { S.suporte = false; }
 }
+const SUP_LINK = 'https://custom.teamviewer.com/mhcuidar'; // módulo QuickSupport "Suporte MH": link público, o atendimento cai na Fila de serviço do TeamViewer
 const httpsUrl = u => /^https:\/\//i.test(u || '') ? u : '';
 
 /* ---------- quem precisa de ajuda ---------- */
@@ -20,7 +21,10 @@ route('/ajuda', async () => html`<div class="pagehead"><h1>Preciso de ajuda</h1>
     <label class="f"><span>Qual é o problema?</span><textarea class="in" name="problema" rows="3" required minlength="3" maxlength="200" placeholder="Ex.: a impressora não imprime a receita"></textarea></label>
     <label class="f"><span>Nome do computador ou setor (opcional)</span><input class="in" name="maquina" maxlength="60" placeholder="Ex.: Recepção"></label>
     <p class="tiny muted">Não escreva dados de pacientes aqui. Feche os prontuários antes de liberar a tela.</p>
-    <button class="btn primary" type="submit">Pedir ajuda</button></form>`}</div>`, 'ajuda');
+    <button class="btn primary" type="submit">Pedir ajuda</button></form>`}</div>
+  ${isDemo() || !CFG.suporte ? '' : html`<div class="card" style="max-width:560px"><h2>Ou use o programa de suporte</h2>
+    <p class="muted">Baixe, abra o arquivo, escreva o problema e inicie a sessão. Não precisa instalar. Quando precisar de novo, é só abrir o mesmo programa.</p>
+    <a class="btn" target="_blank" rel="noopener" href="${SUP_LINK}">Baixar suporte</a></div>`}`, 'ajuda');
 onForm('supPedir', async (d, f) => {
   const r = await suporteApi('pedir', { problema: d.problema, maquina: d.maquina });
   f.outerHTML = fv(html`<div class="stack"><h2>${r.repetido ? 'Você já tem um pedido aberto' : 'Pedido enviado'}</h2><p>Código: <b style="font-size:1.3rem;user-select:all">${r.code}</b></p>

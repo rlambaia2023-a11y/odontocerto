@@ -60,7 +60,7 @@ Gerado por `python scripts/make_icons.py` (requer Pillow) em `src/icons/` (SVG e
 - `TEAMVIEWER_GRUPO` – (opcional) grupo do TeamViewer onde os pedidos são criados; sem ele, usa o primeiro
 
 ## Suporte remoto (`#/ajuda` e `#/suporte-remoto`)
-A equipe pede ajuda em `#/ajuda` e libera o próprio computador pelo link do TeamViewer (vale 4 h). Só quem está em `SUPORTE_ADMINS` vê a fila e atende. As máquinas da conta TeamViewer não aparecem no sistema. Teste do token: `bun scripts/testar-teamviewer.ts`.
+A equipe pede ajuda em `#/ajuda` e libera o próprio computador pelo link do TeamViewer (vale 4 h). Só quem está em `SUPORTE_ADMINS` vê a fila e atende. As máquinas da conta TeamViewer não aparecem no sistema. O botão “Baixar suporte” abre o módulo QuickSupport “Suporte MH” (`SUP_LINK` em `src/pages-suporte.js`); esses atendimentos caem na Fila de serviço do TeamViewer, não na fila do sistema. Teste do token: `bun scripts/testar-teamviewer.ts`.
 
 ## Desenvolvimento
 ```bash
