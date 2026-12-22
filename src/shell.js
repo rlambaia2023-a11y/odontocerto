@@ -6,7 +6,7 @@ const NAV = [
   ['sep', 'Gestão'], ['financeiro', '#/financeiro', 'money', 'Financeiro'], ['contabil', '#/contabil', 'calc', 'Contábil', 'clin'], ['precificador', '#/precificador', 'tag', 'Precificador'],
   ['convenios', '#/convenios', 'building', 'Convênios'], ['relatorios', '#/relatorios', 'chart', 'Relatórios'], ['estoque', '#/estoque', 'box', 'Estoque'],
   ['sep', 'Relacionamento'], ['marketing', '#/marketing', 'mega', 'Marketing'], ['crm', '#/crm', 'crm', 'CRM'], ['ideias', '#/ideias', 'bulb', 'Central de ideias'],
-  ['sep', ''], ['ajuda', '#/ajuda', 'chat', 'Preciso de ajuda', 'ajuda'], ['suporte', '#/suporte-remoto', 'globe', 'Pedidos de suporte', 'sup'], ['config', '#/configuracoes', 'gear', 'Configurações'],
+  ['sep', ''], ['ajuda', '#/ajuda', 'chat', 'Preciso de ajuda', 'ajuda'], ['suporte', '#/suporte-remoto', 'globe', 'Pedidos de suporte', 'sup'], ['aprovacao', '#/aprovacao-clinicas', 'check', 'Clínicas aguardando aprovação', 'master'], ['config', '#/configuracoes', 'gear', 'Configurações'],
 ];
 const PNAV = [
   ['inicio', '#/', 'home', 'Início'], ['agendar', '#/agendar', 'plus', 'Marcar consulta'], ['consultas', '#/consultas', 'cal', 'Minhas consultas'],
@@ -36,9 +36,9 @@ function renderShell(active) {
     <div class="shell"><nav class="side" id="side"></nav><div class="scrim" data-act="toggleMenu"></div><main id="view"></main></div>`);
     if (hasLogo) document.getElementById('side').classList.add('withfoot');
     if (!isDemo()) Sync.count().then(() => Sync.pending && navigator.onLine && Sync.flush());
-    if (!patient) { updateNotif(); checkSuporte(); clearInterval(window.__notifT); window.__notifT = setInterval(() => { if (!document.hidden && document.getElementById('bellbtn')) updateNotif(); }, 60000); }
+    if (!patient) { updateNotif(); checkSuporte(); checkMaster(); clearInterval(window.__notifT); window.__notifT = setInterval(() => { if (!document.hidden && document.getElementById('bellbtn')) updateNotif(); }, 60000); }
   }
-  const items = patient ? PNAV : NAV.filter(n => (n[4] !== 'sup' || S.suporte) && (n[4] !== 'ajuda' || CFG.suporte) && (n[4] !== 'clin' || isClinical()) && (n[4] !== 'dent' || (isClinical() && showDental())) && (!ADM_NAV.includes(n[0]) || isAdmin())).filter((n, i, a) => !(n[0] === 'sep' && n[1] === 'Gestão' && !isAdmin()));
+  const items = patient ? PNAV : NAV.filter(n => (n[4] !== 'sup' || S.suporte) && (n[4] !== 'master' || S.master) && (n[4] !== 'ajuda' || CFG.suporte) && (n[4] !== 'clin' || isClinical()) && (n[4] !== 'dent' || (isClinical() && showDental())) && (!ADM_NAV.includes(n[0]) || isAdmin())).filter((n, i, a) => !(n[0] === 'sep' && n[1] === 'Gestão' && !isAdmin()));
   document.getElementById('side').innerHTML = fv(html`${items.map(n => n[0] === 'sep' ? html`<div class="sep"></div>${n[1] ? html`<div class="label">${n[1]}</div>` : ''}` : html`<a href="${n[1]}" class="${active === n[0] ? 'on' : ''}">${icon(n[2])}<span>${n[3]}</span>${n[0] === 'online' && NOTIF.pending ? html`<span class="pill accent" style="margin-left:auto">${NOTIF.pending}</span>` : ''}</a>`)}
     ${safeLogo(S.clinic.logo_url) ? html`<div class="sidefoot">${brandLogo(S.clinic)}<span class="tiny muted">${[S.clinic.city, S.clinic.state].filter(Boolean).join('/')}${S.clinic.phone ? ' · ' + fPhone(S.clinic.phone) : ''}</span><span class="tiny muted">sistema PEPMH</span></div>` : ''}`);
 }
@@ -164,12 +164,13 @@ async function searchPatients(q, limit = 12) {
 /* ---------- login / cadastro ---------- */
 const SU = { type: 'paciente', code: '' };
 const SHOW_DEMO = () => /[?&]demo\b/.test(location.search) || !(CFG.url && CFG.key);
-function renderAuth(mode = 'login') {
+function renderAuth(mode = 'login', notice = '') {
   const app = document.getElementById('app');
   const remoteOk = !!(CFG.url && CFG.key);
   const t = SU.type;
   app.innerHTML = fv(html`<div class="auth"><div class="card">
     <div class="brand"><span class="mark" role="img" aria-label="PEPMH"></span><div><h1>PEPMH</h1><div class="small muted">Prontuário, agenda e teleconsulta para dentistas, médicos e pacientes</div></div></div>
+    ${notice ? html`<div class="tip" role="status" style="margin-top:14px">${icon('check')}<span>${notice}</span></div>` : ''}
     <div class="seg" style="margin:18px 0 16px;width:100%"><button class="${mode === 'login' ? 'on' : ''}" style="flex:1" data-act="authLogin">Entrar</button><button class="${mode === 'signup' ? 'on' : ''}" style="flex:1" data-act="authSignup">Criar conta</button></div>
     ${mode === 'login' ? html`
       <form data-form="login" class="stack">
@@ -197,6 +198,7 @@ function renderAuth(mode = 'login') {
         ${t === 'equipe' ? html`<label class="f"><span>Código do convite <i>*</i></span><input class="in" name="invite_code" required value="${SU.code}" style="text-transform:uppercase"></label>` : ''}
         <label class="f"><span>E-mail <i>*</i></span><input class="in" type="email" name="email" required autocomplete="email"></label>
         <label class="f"><span>Senha (mín. 6 caracteres) <i>*</i></span><input class="in" type="password" name="password" minlength="6" required autocomplete="new-password"></label>
+        ${t === 'clinica' ? html`<div class="tip">${icon('bulb')}<span>Ao terminar o registro, você volta para a tela de entrada: a clínica nova fica <b>aguardando a aprovação do administrador master</b> e o acesso é liberado depois da aprovação, com este mesmo e-mail e senha.</span></div>` : ''}
         <button class="btn primary block" type="submit">Criar conta</button>
       </form>`}`}
     ${SHOW_DEMO() ? html`<div class="sep" style="height:1px;background:var(--line);margin:18px 0"></div>
@@ -229,14 +231,37 @@ onForm('login', async d => {
   catch (e) { if (e.guard) { modal(e.guard.locked ? 'Conta bloqueada' : 'Atenção: sua conta pode ser bloqueada', html`<p style="margin-top:0">${e.message}</p>`); return; } throw e; }
   await boot();
 });
+/* encerra a sessão neste navegador sem recarregar (registro de clínica nova volta para a tela de entrada) */
+function clearSession() {
+  const a = LS.get('pepmh_auth');
+  if (a && !isDemo()) fetch(CFG.url + '/auth/v1/logout', { method: 'POST', headers: { apikey: CFG.key, Authorization: 'Bearer ' + a.access_token } }).catch(() => { });
+  LS.del('pepmh_auth'); LS.del('pepmh_mode'); LS.del('pepmh_demo_user'); S.clinic = null; S.me = null; S.master = false; S.suporte = false;
+}
 onForm('signup', async d => {
   const meta = { full_name: d.full_name };
   if (d.type === 'clinica') Object.assign(meta, { profession: d.profession, clinic_name: d.clinic_name, council_number: d.council_number, council_uf: (d.council_uf || '').toUpperCase() });
   if (d.type === 'equipe') Object.assign(meta, { invite_code: d.invite_code.toUpperCase(), council_number: d.council_number, council_uf: (d.council_uf || '').toUpperCase() });
   const ok = await Auth.signUp(d.email, d.password, meta);
+  if (d.type === 'clinica') {
+    /* clínica nova não entra direto: volta para a tela de entrada aguardando a aprovação do master */
+    clearSession(); history.replaceState(null, '', location.pathname + '#/');
+    renderAuth('login', 'Cadastro recebido! Sua clínica está aguardando a aprovação do administrador master.' + (ok ? '' : ' Confirme também o seu e-mail pelo link que enviamos.') + ' Assim que for aprovada, entre aqui com o e-mail e a senha que você acabou de criar.');
+    return;
+  }
   if (ok) { await boot(); return; }
   renderAuth('login'); toast('Conta criada! Abra o e-mail de confirmação que enviamos e depois entre aqui.', 'ok');
 });
+/* registro de clínica nova pelo link direto (#/register) */
+pubRoute('/register', async () => {
+  if (LS.get('pepmh_auth') || LS.get('pepmh_demo_user')) {
+    return html`<div class="auth"><div class="card stack"><div class="brand"><span class="mark" role="img" aria-label="PEPMH"></span><h1>PEPMH</h1></div>
+      <p style="margin:0">Este navegador já está conectado a uma conta. Para cadastrar uma clínica nova, saia primeiro: o registro cria uma conta nova, que volta para a tela de entrada aguardando a aprovação do administrador master.</p>
+      <button class="btn primary" data-act="logoutToRegister">Sair e cadastrar clínica nova</button>
+      <button class="btn ghost" data-act="stayLogged">Continuar como estou</button></div></div>`;
+  }
+  SU.type = 'clinica'; SU.code = ''; renderAuth('signup');
+});
+act('logoutToRegister', () => { clearSession(); SU.type = 'clinica'; SU.code = ''; renderAuth('signup'); });
 act('forgot', async () => {
   const email = document.querySelector('[name=email]')?.value.trim();
   if (!email) return toast('Digite seu e-mail no campo acima primeiro.', 'bad');
@@ -278,6 +303,19 @@ function orphanScreen(msg = '', code = '', kind = 'equipe') {
 }
 onForm('useCode', async d => { await db.rpc(d.kind === 'equipe' ? 'accept_invite' : 'link_patient_account', { p_code: d.code.toUpperCase() }); toast('Pronto! Acesso liberado.', 'ok'); location.hash = '#/'; S.clinic = null; await boot(); });
 
+/* clínica nova ainda não aprovada tentando entrar: mensagem clara, sem travar (sair ou tentar de novo) */
+function pendingClinicScreen(status) {
+  const nome = S.pendingClinic?.name;
+  const recusada = status === 'recusada';
+  return html`<div class="auth"><div class="card stack"><div class="brand"><span class="mark" role="img" aria-label="PEPMH"></span><div><h1>${recusada ? 'Cadastro não aprovado' : 'Clínica aguardando aprovação'}</h1><div class="small muted">PEPMH</div></div></div>
+    <p style="margin:0">${recusada
+      ? html`O cadastro ${nome ? html`da clínica <b>${nome}</b>` : 'da sua clínica'} não foi aprovado pelo administrador master, por isso o acesso ainda não foi liberado. Se achar que foi engano, fale com o administrador master.`
+      : html`O cadastro ${nome ? html`da clínica <b>${nome}</b>` : 'da sua clínica'} foi recebido e está <b>aguardando a aprovação do administrador master</b>. Assim que for aprovado, você entra aqui com o mesmo e-mail e a mesma senha — não precisa se cadastrar de novo.`}</p>
+    ${recusada ? '' : html`<button class="btn primary" data-act="retryBoot">Já fui aprovado(a) — tentar entrar</button>`}
+    <button class="btn ghost" data-act="logout">Sair</button></div></div>`;
+}
+act('retryBoot', async () => { S.clinic = null; S.pendingClinic = null; await boot(); });
+
 async function boot() {
   const app = document.getElementById('app');
   // retorno do link de confirmação/recuperação do Supabase (#access_token=...)
@@ -297,6 +335,7 @@ async function boot() {
   app.innerHTML = '<div class="loading">Abrindo o PEPMH…</div>';
   try {
     const ctx = await loadContext();
+    if (ctx === 'pendente' || ctx === 'recusada') { app.innerHTML = fv(pendingClinicScreen(ctx)); return; }
     if (ctx === 'orphan') { app.innerHTML = fv(orphanScreen()); return; }
     if (!ctx) { LS.del('pepmh_auth'); LS.del('pepmh_mode'); S.clinic = null; renderAuth(); return; }
   } catch (e) {

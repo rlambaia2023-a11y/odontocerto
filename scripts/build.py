@@ -19,7 +19,7 @@ const PNGS = Object.fromEntries(Object.entries(%s).map(([k, v]) => [k, Uint8Arra
 const SW = %s;
 const URL_SB = Bun.env.SUPABASE_URL || "";
 const KEY_SB = Bun.env.SUPABASE_KEY || "";
-const page = HTML.replace('/*CONFIG*/{url:"",key:""}', JSON.stringify({ url: URL_SB, key: KEY_SB, suporte: !!(Bun.env.TEAMVIEWER_TOKEN && Bun.env.SUPORTE_ADMINS) }).replace(/</g, "\\\\u003c"));
+const page = HTML.replace('/*CONFIG*/{url:"",key:""}', JSON.stringify({ url: URL_SB, key: KEY_SB, suporte: !!(Bun.env.TEAMVIEWER_TOKEN && Bun.env.SUPORTE_ADMINS), master: !!Bun.env.SUPORTE_ADMINS }).replace(/</g, "\\\\u003c"));
 const csp = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",

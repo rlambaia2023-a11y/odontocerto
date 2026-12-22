@@ -263,13 +263,27 @@ window.addEventListener('storage', e => {
 });
 
 /* ---------- estado global ---------- */
-const S = { mode: 'staff', clinic: null, me: null, patient: null, members: [], insurances: [], procedures: [] };
+const S = { mode: 'staff', clinic: null, me: null, patient: null, members: [], insurances: [], procedures: [], master: false, pendingClinic: null };
+/* Aprovação do master: só clínica nova nasce 'pendente'. Sem a coluna (migração ainda não aplicada)
+   ou na demonstração, vale 'aprovada' — quem já está ativo nunca é travado. */
+const clinicApproval = c => ['pendente', 'recusada'].includes(c?.approval_status) ? c.approval_status : 'aprovada';
 async function loadContext() {
   const uidv = Auth.userId(); if (!uidv) return false;
   const mine = await db.list('clinic_members', { eq: { user_id: uidv }, limit: 1 });
   if (!mine.length) {
     const pat = await B().list('patients', { eq: { user_id: uidv }, limit: 1 });
-    if (!pat.length) return 'orphan';
+    if (!pat.length) {
+      /* equipe de clínica ainda não aprovada: o banco não libera os dados dela (my_clinic_ids),
+         então a situação vem da RPC my_clinic_approval — sem ela (migração pendente), segue o fluxo antigo */
+      if (!isDemo()) {
+        try {
+          const ap = await db.rpc('my_clinic_approval', {});
+          const row = Array.isArray(ap) ? ap[0] : ap;
+          if (row && ['pendente', 'recusada'].includes(row.status)) { S.pendingClinic = { name: row.clinic_name || '', status: row.status }; return row.status; }
+        } catch { }
+      }
+      return 'orphan';
+    }
     S.mode = 'patient'; S.patient = pat[0];
     S.clinic = (await B().list('clinics', { eq: { id: S.patient.clinic_id } }))[0];
     S.members = await db.rpc('clinic_professionals');
@@ -279,6 +293,8 @@ async function loadContext() {
   S.mode = 'staff';
   S.me = mine[0];
   S.clinic = (await B().list('clinics', { eq: { id: S.me.clinic_id } }))[0];
+  const approval = clinicApproval(S.clinic);
+  if (approval !== 'aprovada') { S.pendingClinic = { name: S.clinic?.name || '', status: approval }; S.clinic = null; S.me = null; return approval; }
   S.members = await db.list('clinic_members', { eq: { clinic_id: S.clinic.id } });
   await refreshRefs();
   return true;

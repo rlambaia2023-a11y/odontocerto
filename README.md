@@ -26,6 +26,14 @@ Gerado por `python scripts/make_icons.py` (requer Pillow) em `src/icons/` (SVG e
 - **Secretária/recepção**: agenda, cadastro, plano e financeiro — sem conteúdo clínico (bloqueado no banco por RLS).
 - **Paciente**: portal com consultas, teleconsulta (Google Meet), receitas, orçamentos, ficha de saúde e dados de contato.
 
+## Aprovação de clínica nova (`#/register` e `#/aprovacao-clinicas`)
+- Clínica nova se cadastra em `/#/register` (ou "Criar conta → Sou médico(a) ou dentista"). Ao terminar o registro, volta imediatamente para a tela de entrada com o aviso de que está **aguardando a aprovação do administrador master**; não entra direto.
+- Tentando entrar antes da aprovação, vê a tela "Clínica aguardando aprovação" (pode sair ou tentar de novo, sem travar). Recusada vê "Cadastro não aprovado". Aprovada entra normalmente com o mesmo e-mail e senha.
+- O master aprova/recusa em **Clínicas aguardando aprovação** (`#/aprovacao-clinicas`, menu lateral). Vê a tela quem está em `SUPORTE_ADMINS` no Railway ou é o responsável pela clínica da plataforma (slug `mhcuidar`); no banco, as RPCs `master_pending_clinics`/`master_set_clinic_approval` conferem de novo (`platform_admins` + responsável da clínica `mhcuidar`).
+- Só clínica nova passa por aprovação: paciente (código/link) e equipe por convite seguem como estão, e clínica que já existia nasce `aprovada` na migração — ninguém ativo é travado. O banco também não libera dados nem página pública de clínica não aprovada, e ninguém se autoaprova (gatilho `trg_protect_clinic_approval`).
+- Banco: migração `supabase/migrations/20261222_aprovacao_clinica_nova.sql` (aditiva, idempotente), aplicada no SQL Editor do Supabase. Sem ela, o cadastro novo já volta para a tela de entrada, mas o login ainda entra; a tela do master avisa que falta a migração.
+- Teste sem criar conta real: `node scripts/test-aprovacao.mjs` (fluxo simulado do front) e `node scripts/test-aprovacao.mjs --sql` (confere as âncoras da migração).
+
 ## Agendamento online e teleconsulta
 - Página pública `/#/agendar/<endereco>`: paciente novo se cadastra grátis e marca horário livre (presencial ou online).
 - Teleconsulta exige aceite do termo de consentimento (Res. CFM 2.314/2022; Res. CFO-SEC-278/2025), registrado na consulta.
