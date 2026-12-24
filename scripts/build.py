@@ -3,7 +3,7 @@ root = pathlib.Path(__file__).resolve().parent.parent
 src = root / 'src'
 html = (src / 'index.html').read_text()
 css = (src / 'styles.css').read_text()
-js = '\n'.join((src / f).read_text() for f in ['core.js', 'faceid.js', 'shell.js', 'pages-main.js', 'pages-record.js', 'pages-rx.js', 'pages-dental.js', 'pages-admin.js', 'pages-portal.js', 'pages-extra.js', 'pages-pdf.js', 'pages-auth.js', 'pages-weight.js', 'pages-prenatal.js', 'pages-guide.js', 'pages-places.js', 'pages-checkin.js', 'pages-receipts.js', 'pages-exams.js', 'pages-poscons.js', 'pages-contabil.js', 'pages-pastas.js', 'pages-online.js', 'pages-horarios.js', 'pages-suporte.js', 'offline.js'])
+js = '\n'.join((src / f).read_text() for f in ['core.js', 'faceid.js', 'shell.js', 'pages-main.js', 'pages-record.js', 'pages-rx.js', 'pages-dental.js', 'pages-admin.js', 'pages-portal.js', 'pages-extra.js', 'pages-pdf.js', 'pages-auth.js', 'pages-weight.js', 'pages-prenatal.js', 'pages-guide.js', 'pages-places.js', 'pages-checkin.js', 'pages-receipts.js', 'pages-exams.js', 'pages-poscons.js', 'pages-contabil.js', 'pages-pastas.js', 'pages-online.js', 'pages-horarios.js', 'pages-suporte.js', 'pages-medicacoes.js', 'offline.js'])
 js = js + '\nconst GAS_CODE = ' + json.dumps((root / 'google' / 'Codigo.gs').read_text()).replace('</', '<\\/') + ';\n'
 out = html.replace('/*CSS*/', css).replace('/*JS*/', js)
 dist = root / 'dist'; dist.mkdir(exist_ok=True)
@@ -46,6 +46,7 @@ Bun.serve({
     // (o *.up.railway.app antigo, o www) redireciona para ele mantendo o caminho; o navegador mantém o #/... da página
     if (CANON && host !== CANON) return new Response(null, { status: 301, headers: { Location: "https://" + CANON + pathname + search } });
     if (pathname.startsWith("/api/suporte/")) return suporte(req, pathname);
+    if (pathname.startsWith("/api/medicacoes/")) return medicacoes(req, pathname);
     if (pathname === "/icon.svg") return new Response(ICON, { headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" } });
     const png = PNGS[pathname.slice(1)];
     if (png) return new Response(png, { headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" } });
@@ -55,7 +56,7 @@ Bun.serve({
   },
 });
 console.log("PEPMH no ar");
-''' % (json.dumps(out, ensure_ascii=False), json.dumps(icon), json.dumps(pngs), json.dumps((src / 'sw.js').read_text(encoding='utf-8').replace('__VER__', hashlib.sha1(out.encode()).hexdigest()[:10])), (src / 'server-suporte.ts').read_text(encoding='utf-8'))
+''' % (json.dumps(out, ensure_ascii=False), json.dumps(icon), json.dumps(pngs), json.dumps((src / 'sw.js').read_text(encoding='utf-8').replace('__VER__', hashlib.sha1(out.encode()).hexdigest()[:10])), (src / 'server-suporte.ts').read_text(encoding='utf-8') + '\n' + (src / 'server-medicacoes.ts').read_text(encoding='utf-8'))
 (dist / 'index.tsx').write_text(server)
 print('ok', len(out), 'bytes html;', len(server), 'bytes server')
 for f in icons.iterdir():
