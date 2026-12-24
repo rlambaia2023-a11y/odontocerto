@@ -373,3 +373,10 @@ body:has(.auth) .appfoot a{color:#fff}
 .btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}
 .btn.ok .icon{color:#fff}
 body:has(#pdfbar) .toast{bottom:96px}
+
+/* Consulta Medicações: prévia da medicação (painel de baixo para cima no celular) */
+@media (max-width:640px){
+  .modal-bg.med-modal-bg{align-items:flex-end;padding:0}
+  .modal-bg.med-modal-bg .modal{border-radius:16px 16px 0 0;max-height:92vh;overflow-y:auto}
+  .modal-bg.med-modal-bg .modal header{border-radius:16px 16px 0 0}
+}

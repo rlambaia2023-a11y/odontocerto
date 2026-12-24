@@ -12,10 +12,22 @@
      24/12/2026): base pública de Dados Abertos da ANVISA
      (https://dados.anvisa.gov.br/dados/DADOS_ABERTOS_MEDICAMENTOS.csv,
      atualização mensal, sem chave), baixada no máximo 1x por dia e
-     guardada em cache na memória do servidor; a busca roda localmente.
+     guardada em cache na memória do servidor e, quando o servidor permite,
+   num arquivo de cache no disco (sobrevive a reinício do processo, não a
+   um deploy novo em container sem volume); a busca roda localmente.
    Quando a credencial for configurada e o serviço reiniciar, a fonte volta
    sozinha para a API oficial, sem novo código. A credencial nunca vai ao
    navegador; o status diz apenas a fonte ativa.
+
+   Correção anti-504 (24/12/2026, mesma do Enamed Fácil): a base é
+   pré-aquecida na subida do servidor e ao abrir a tela, um download por
+   vez compartilhado entre buscas, a busca espera no máximo 25 s e depois
+   responde erro honesto rápido (o download continua atrás), cache vencido
+   é servido na hora enquanto atualiza e falha entra em pausa de 30 s sem
+   enfileirar tentativas. A prévia de cada resultado abre dentro do
+   sistema com os dados reais do registro; o PDF da bula não é embutido
+   (a ANVISA bloqueia exibição dentro de outro site), o caminho externo
+   fica só como botão secundário.
 
    Limites honestos: a base aberta é de registros, não traz data de bula
    (situação/vencimento são DO REGISTRO). Não há endpoint documentado de PDF
@@ -33,9 +45,21 @@ const MED_CLIENT_ID = medEnv("ANVISA_CLIENT_ID").trim();
 const MED_CLIENT_SECRET = medEnv("ANVISA_CLIENT_SECRET").trim();
 const MED_FONTE_API = "Bulário Eletrônico da ANVISA (API de Consultas Externas)";
 const MED_FONTE_ABERTA = "Dados Abertos da ANVISA (base de medicamentos)";
-const MED_AVISO_ABERTA = "Busca na base de Dados Abertos da ANVISA, de atualização mensal. A bula vigente é a do botão oficial de cada resultado.";
+const MED_AVISO_ABERTA = "Busca na base de Dados Abertos da ANVISA, de atualização mensal. A prévia de cada resultado mostra os dados do registro aqui no sistema; a bula completa continua no site da ANVISA.";
 const MED_TTL_BASE = Number(medEnv("ANVISA_DADOS_ABERTOS_TTL", String(24 * 3600))) * 1000;
-const MED_TIMEOUT_BASE = Number(medEnv("ANVISA_DADOS_ABERTOS_TIMEOUT", "120")) * 1000;
+/* Teto TOTAL do download em segundo plano (46 MB): passado isso, desiste e
+   entra em pausa; nunca segura a busca (ver MED_ESPERA_BUSCA). */
+const MED_TIMEOUT_BASE = Number(medEnv("ANVISA_DADOS_ABERTOS_TIMEOUT", "100")) * 1000;
+/* Quanto a BUSCA espera a base ficar pronta antes de responder erro honesto
+   rápido. Bem abaixo do limite do gateway (504 ao vivo no Enamed). */
+const MED_ESPERA_BUSCA = Number(medEnv("ANVISA_DADOS_ABERTOS_ESPERA", "25")) * 1000;
+/* Pausa depois de um download falhar: busca nova falha rápido em vez de
+   enfileirar outra tentativa de download atrás da anterior. */
+const MED_PAUSA_FALHA = Number(medEnv("ANVISA_DADOS_ABERTOS_BACKOFF", "30")) * 1000;
+/* Arquivo de cache no disco do servidor (sobrevive a reinício do processo;
+   em container sem volume, um deploy novo começa sem ele e o pré-aquecimento
+   cobre). Vazio/"off" desliga. */
+const MED_CACHE_DISCO = (() => { const v = medEnv("ANVISA_DADOS_ABERTOS_CACHE", "/tmp/anvisa-dados-abertos-medicamentos.csv").trim(); return v && v !== "off" ? v : ""; })();
 const MED_TIMEOUT_API = Number(medEnv("ANVISA_TIMEOUT", "15")) * 1000;
 const MED_TTL_API = Number(medEnv("ANVISA_CACHE_TTL", "3600")) * 1000;
 const MED_INTERVALO = Number(medEnv("ANVISA_INTERVALO_MINIMO", "1")) * 1000;
@@ -117,10 +141,11 @@ function medParseBase(conteudo: Uint8Array | string): any[] {
     try { texto = new TextDecoder("utf-8", { fatal: true }).decode(conteudo); }
     catch { texto = new TextDecoder("iso-8859-1").decode(conteudo); } // codificação real da base
   }
-  const porRegistro = new Map<string, any>(), principios = new Map<string, Map<string, string>>();
+  const porRegistro = new Map<string, any>(), principios = new Map<string, Map<string, string>>(), apresentacoes = new Map<string, number>();
   for (const linha of medParseCsvTexto(texto)) {
     const item = medNormalizarLinha(linha); if (!item) continue;
     const reg = item.numero_registro;
+    apresentacoes.set(reg, (apresentacoes.get(reg) || 0) + 1); // linhas do registro na base = apresentações
     if (item.principio_ativo) for (const parte of item.principio_ativo.split(",")) {
       const p = parte.trim(); if (!p) continue;
       if (!principios.has(reg)) principios.set(reg, new Map());
@@ -136,6 +161,7 @@ function medParseBase(conteudo: Uint8Array | string): any[] {
   for (const item of itens) {
     const juntos = principios.get(item.numero_registro);
     if (juntos) item.principio_ativo = [...juntos.values()].join(", ");
+    item._apresentacoes = apresentacoes.get(item.numero_registro) || 1;
     item._nome = medSemAcento(item.nome);
     item._principio = medSemAcento(item.principio_ativo);
   }
@@ -148,34 +174,104 @@ function medPontos(termo: string, campo: string): number | null {
   if (campo.split(/[\s\-+/]+/).some(p => p.startsWith(termo))) return 2;
   return campo.includes(termo) ? 3 : null;
 }
-const medBase: { itens: any[] | null; baixadaEm: string | null; atualizadaEm: string | null; expiraEm: number; baixando: Promise<any[]> | null } =
-  { itens: null, baixadaEm: null, atualizadaEm: null, expiraEm: 0, baixando: null };
+const medBase: { itens: any[] | null; baixadaEm: string | null; atualizadaEm: string | null; expiraEm: number; baixando: Promise<any[]> | null; pausaAte: number; cacheDisco: string } =
+  { itens: null, baixadaEm: null, atualizadaEm: null, expiraEm: 0, baixando: null, pausaAte: 0, cacheDisco: MED_CACHE_DISCO };
+async function medLerDisco(): Promise<{ conteudo: Uint8Array; idadeMs: number } | null> {
+  if (!medBase.cacheDisco) return null;
+  try {
+    const fs = await import("node:fs/promises");
+    const st = await fs.stat(medBase.cacheDisco);
+    const conteudo = new Uint8Array(await fs.readFile(medBase.cacheDisco));
+    return conteudo.length ? { conteudo, idadeMs: Math.max(0, Date.now() - st.mtimeMs) } : null;
+  } catch { return null; }
+}
+async function medGravarDisco(conteudo: Uint8Array) {
+  if (!medBase.cacheDisco) return;
+  try {
+    const fs = await import("node:fs/promises");
+    const dir = medBase.cacheDisco.replace(/\/[^/]*$/, "");
+    if (dir) await fs.mkdir(dir, { recursive: true });
+    const tmp = medBase.cacheDisco + ".tmp";
+    await fs.writeFile(tmp, conteudo);
+    await fs.rename(tmp, medBase.cacheDisco);
+  } catch { console.error("medicacoes: cache em disco não gravou"); }
+}
 async function medBaixarBase(fetchFn: typeof fetch = fetch): Promise<any[]> {
   const r = await fetchFn(MED_URL_ABERTA, { signal: AbortSignal.timeout(MED_TIMEOUT_BASE), redirect: "follow" });
   if (!r.ok) throw new Error("HTTP " + r.status);
-  const itens = medParseBase(new Uint8Array(await r.arrayBuffer()));
+  const conteudo = new Uint8Array(await r.arrayBuffer());
+  const itens = medParseBase(conteudo);
   if (!itens.length) throw new Error("base vazia");
   medBase.itens = itens;
   medBase.baixadaEm = new Date().toISOString();
   medBase.atualizadaEm = r.headers.get("last-modified");
   medBase.expiraEm = Date.now() + MED_TTL_BASE;
+  medBase.pausaAte = 0;
   console.log(JSON.stringify({ evt: "medicacoes_base", registros: itens.length }));
+  await medGravarDisco(conteudo);
   return itens;
 }
-async function medGarantirBase(fetchFn: typeof fetch = fetch): Promise<any[]> {
-  if (medBase.itens && Date.now() < medBase.expiraEm) return medBase.itens;
-  if (!medBase.baixando) {
-    medBase.baixando = medBaixarBase(fetchFn).catch(e => {
-      console.error("medicacoes: falha no download da base", (e as Error)?.name);
-      if (medBase.itens) { medBase.expiraEm = Date.now() + 3600000; return medBase.itens; } // cache vencido vale mais que erro; tenta de novo em 1 h
-      throw new MedErro(503, "A base de Dados Abertos da ANVISA não baixou agora. Tente de novo em instantes.");
-    }).finally(() => { medBase.baixando = null; });
+/* Carrega a base: disco primeiro, depois download. Roda em segundo plano
+   (tarefa única compartilhada); a busca só espera um tempo curto por ela. */
+async function medCarregarBase(fetchFn: typeof fetch = fetch): Promise<any[]> {
+  try {
+    if (!medBase.itens) {
+      const disco = await medLerDisco();
+      if (disco) {
+        const itens = medParseBase(disco.conteudo);
+        if (itens.length) {
+          medBase.itens = itens;
+          medBase.baixadaEm = new Date().toISOString();
+          medBase.expiraEm = Date.now() + Math.max(0, MED_TTL_BASE - disco.idadeMs);
+          console.log(JSON.stringify({ evt: "medicacoes_base_disco", registros: itens.length }));
+          if (disco.idadeMs < MED_TTL_BASE) return itens;
+          // Cache em disco vencido: já serve para buscar; a atualização
+          // abaixo roda atrás, sem segurar ninguém.
+        }
+      }
+    }
+    return await medBaixarBase(fetchFn);
+  } catch (e) {
+    medBase.pausaAte = Date.now() + MED_PAUSA_FALHA;
+    console.error("medicacoes: falha no download da base", (e as Error)?.name);
+    if (medBase.itens) return medBase.itens; // cache vencido vale mais que erro (base mensal)
+    throw new MedErro(503, "A base de Dados Abertos da ANVISA não baixou agora. Tente de novo em instantes.");
   }
-  return medBase.baixando;
 }
-function medPrepararBase() { // pré-carga no status: a primeira busca não espera o download
+function medPrepararBase(fetchFn: typeof fetch = fetch) {
+  /* Pré-aquece em segundo plano (subida do servidor e abertura da tela),
+     um download por vez: chamadas repetidas NÃO enfileiram tentativas. */
+  if (medConfigurado()) return;
   if (medBase.itens && Date.now() < medBase.expiraEm) return;
-  medGarantirBase().catch(() => { });
+  if (medBase.baixando || Date.now() < medBase.pausaAte) return;
+  medBase.baixando = medCarregarBase(fetchFn).finally(() => { medBase.baixando = null; });
+  medBase.baixando.catch(() => { }); // quem pré-aqueceu não espera; a busca lê o estado
+}
+async function medGarantirBase(fetchFn: typeof fetch = fetch, esperaMs: number = MED_ESPERA_BUSCA): Promise<any[]> {
+  /* Base pronta para buscar, sem nunca travar a busca:
+     - já carregada (mesmo vencida): devolve na hora e atualiza atrás;
+     - ainda preparando: espera no máximo esperaMs; se não ficar pronta,
+       erro honesto rápido e o download continua para a próxima tentativa;
+     - download falhou há pouco (pausa): erro honesto na hora, sem fila. */
+  if (medBase.itens) {
+    if (Date.now() >= medBase.expiraEm) medPrepararBase(fetchFn);
+    return medBase.itens;
+  }
+  medPrepararBase(fetchFn);
+  const tarefa = medBase.baixando;
+  if (!tarefa) {
+    if (medBase.itens) return medBase.itens;
+    throw new MedErro(503, "A base de Dados Abertos da ANVISA não baixou agora. Tente de novo em instantes.");
+  }
+  let erro: unknown = null, pronta = false;
+  tarefa.then(() => { pronta = true; }, e => { erro = e; pronta = true; });
+  const limite = Date.now() + Math.max(0, esperaMs);
+  while (!pronta && !medBase.itens && Date.now() < limite) {
+    await new Promise(r => setTimeout(r, Math.min(50, Math.max(1, limite - Date.now()))));
+  }
+  if (medBase.itens) return medBase.itens; // inclusive cache em disco vencido, na hora
+  if (erro) throw erro;
+  throw new MedErro(503, "A base de medicamentos da ANVISA ainda está sendo preparada no servidor (primeira busca depois de reiniciar). Tente de novo em instantes.");
 }
 function medBuscarLocal(itens: any[], termoBruto: string, tipoBruto = "auto", pagina = 1, tamanho = 20) {
   const termo = String(termoBruto || "").split(/\s+/).filter(Boolean).join(" ").slice(0, 100);
@@ -336,18 +432,21 @@ function medStatus() {
   medPrepararBase();
   return {
     configurado: false, disponivel: true, fonte_ativa: "dados-abertos", fonte: MED_FONTE_ABERTA,
-    base_atualizada_em: medBase.atualizadaEm, registros_na_base: medBase.itens?.length ?? null, mensagem: MED_AVISO_ABERTA,
+    base_atualizada_em: medBase.atualizadaEm, registros_na_base: medBase.itens?.length ?? null,
+    base_carregada: !!medBase.itens, base_preparando: !!medBase.baixando, mensagem: MED_AVISO_ABERTA,
   };
 }
+const medUrlSb = () => (typeof URL_SB !== "undefined" ? URL_SB : medEnv("SUPABASE_URL"));
+const medKeySb = () => (typeof KEY_SB !== "undefined" ? KEY_SB : medEnv("SUPABASE_KEY"));
 async function medSb(path: string, authorization: string): Promise<any> {
-  const r = await fetch(URL_SB + path, { headers: { apikey: KEY_SB, Authorization: authorization }, signal: AbortSignal.timeout(10000) });
+  const r = await fetch(medUrlSb() + path, { headers: { apikey: medKeySb(), Authorization: authorization }, signal: AbortSignal.timeout(10000) });
   if (r.status === 401 || r.status === 403) throw new MedErro(401, "Sessão expirada. Entre novamente.");
   if (!r.ok) throw new MedErro(502, "Não foi possível validar o login agora.");
   return r.json();
 }
 async function medExigirEquipe(req: Request) {
   const authorization = req.headers.get("authorization") || "";
-  if (!/^Bearer \S+$/.test(authorization) || !URL_SB) throw new MedErro(401, "Entre na sua conta para continuar.");
+  if (!/^Bearer \S+$/.test(authorization) || !medUrlSb()) throw new MedErro(401, "Entre na sua conta para continuar.");
   const user = String((await medSb("/auth/v1/user", authorization))?.id || "").toLowerCase();
   if (!user) throw new MedErro(401, "Entre na sua conta para continuar.");
   const membro = (await medSb("/rest/v1/clinic_members?select=role,clinic_id&limit=1&user_id=eq." + encodeURIComponent(user), authorization))[0];
@@ -355,6 +454,45 @@ async function medExigirEquipe(req: Request) {
     throw new MedErro(403, "A Consulta Medicações é para a profissional e a equipe clínica. Paciente não acessa nesta versão.");
   }
   return user;
+}
+/* Prazo geral da resposta: mesmo na API oficial (token + chamadas), a tela
+   nunca espera além disto; passado o prazo, erro honesto rápido. */
+async function medComPrazo<T>(promessa: Promise<T>, ms: number = MED_ESPERA_BUSCA): Promise<T> {
+  let timer: any;
+  try {
+    return await Promise.race([promessa, new Promise<never>((_, rej) => {
+      timer = setTimeout(() => rej(new MedErro(503, "A ANVISA demorou demais para responder agora. Tente de novo em instantes.")), ms);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+const MED_MOTIVO_PDF = "A ANVISA não permite exibir o PDF da bula dentro de outro site. A prévia mostra os dados oficiais do registro; a bula completa abre no site da ANVISA, se você quiser.";
+async function medPrevia(registroBruto: unknown, fetchFn: typeof fetch = fetch, esperaMs: number = MED_ESPERA_BUSCA) {
+  /* Prévia dentro do sistema, pelo número de registro: dados reais do
+     registro, sem sair da tela e sem inventar. null = não existe na fonte. */
+  const digitos = String(registroBruto ?? "").replace(/\D/g, "");
+  if (!digitos) return null;
+  if (medConfigurado()) {
+    const resultado = await medComPrazo(medBuscarApi(digitos, "registro", 1, 20, fetchFn), esperaMs);
+    const item = resultado.itens.find((i: any) => String(i.numero_registro || "").replace(/\D/g, "") === digitos);
+    if (!item) return null;
+    return {
+      medicamento: { ...item, apresentacoes_na_base: null },
+      fonte_ativa: "api-oficial", fonte: MED_FONTE_API, base_atualizada_em: null, aviso: null,
+      bula_completa: { pdf_no_sistema: false, motivo: MED_MOTIVO_PDF, url_externa: item.bula_oficial_url },
+      consultado_em: new Date().toISOString(),
+    };
+  }
+  const itens = await medGarantirBase(fetchFn, esperaMs);
+  const item = itens.find((i: any) => i.numero_registro === digitos);
+  if (!item) return null;
+  const { _nome, _principio, _apresentacoes, ...limpo } = item;
+  return {
+    medicamento: { ...limpo, apresentacoes_na_base: _apresentacoes ?? 1 },
+    fonte_ativa: "dados-abertos", fonte: MED_FONTE_ABERTA,
+    base_atualizada_em: medBase.atualizadaEm, aviso: MED_AVISO_ABERTA,
+    bula_completa: { pdf_no_sistema: false, motivo: MED_MOTIVO_PDF, url_externa: item.bula_oficial_url },
+    consultado_em: new Date().toISOString(),
+  };
 }
 async function medicacoes(req: Request, pathname: string): Promise<Response> {
   try {
@@ -368,8 +506,14 @@ async function medicacoes(req: Request, pathname: string): Promise<Response> {
       const tipo = ["auto", "nome", "principio", "registro"].includes(b?.tipo) ? b.tipo : "auto";
       const pagina = Math.min(Math.max(Number(b?.pagina) || 1, 1), 100);
       const tamanho = Math.min(Math.max(Number(b?.tamanho) || 20, 1), 50);
-      if (medConfigurado()) return medJson(await medBuscarApi(termo, tipo, pagina, tamanho));
+      if (medConfigurado()) return medJson(await medComPrazo(medBuscarApi(termo, tipo, pagina, tamanho)));
       return medJson(medBuscarLocal(await medGarantirBase(), termo, tipo, pagina, tamanho));
+    }
+    if (rota === "POST /previa") {
+      const b: any = await req.json().catch(() => null);
+      const previa = await medPrevia(b?.registro);
+      if (!previa) return medJson({ error: "Registro não encontrado na base da ANVISA. Confira o número e tente de novo." }, 404);
+      return medJson(previa);
     }
     return medJson({ error: "Não encontrado." }, 404);
   } catch (e) {
@@ -379,4 +523,4 @@ async function medicacoes(req: Request, pathname: string): Promise<Response> {
   }
 }
 /* exportado só para os testes (scripts/test-medicacoes.mjs) */
-export const __med = { medSemAcento, medDetectarTipo, medUrlBula, medParseBase, medBuscarLocal, medBuscarApi, medStatus, medBase, medApi, MedErro };
+export const __med = { medSemAcento, medDetectarTipo, medUrlBula, medParseBase, medBuscarLocal, medBuscarApi, medStatus, medBase, medApi, MedErro, medGarantirBase, medPrepararBase, medPrevia, medComPrazo, medicacoes, MED_ESPERA_BUSCA, MED_PAUSA_FALHA, MED_TIMEOUT_BASE };

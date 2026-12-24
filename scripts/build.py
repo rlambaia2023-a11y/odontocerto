@@ -37,6 +37,7 @@ const sec = { "Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff
 const manifest = JSON.stringify({ name: "PEPMH", short_name: "PEPMH", start_url: "/", display: "standalone", background_color: "#f4f6f9", theme_color: "#0b57b3", lang: "pt-BR", icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }, { src: "/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/icon-512.png", sizes: "512x512", type: "image/png" }, { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }] });
 const CANON = String(Bun.env.CANONICAL_HOST || "").trim().toLowerCase();
 %s
+medPrepararBase(); // pré-aquece a base da ANVISA na subida (anti-504); sem credencial, baixa em segundo plano
 Bun.serve({
   port: Number(Bun.env.PORT || 3000),
   fetch(req) {
