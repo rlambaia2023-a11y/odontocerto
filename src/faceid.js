@@ -57,6 +57,7 @@ act('faceIdLogin', async el => {
     const v = await FaceID.call('login_verify', { flow: o.flow, response: FaceID.authJSON(cred) }, false);
     const d = await Auth.call('verify', { type: 'magiclink', token_hash: v.token_hash });
     Auth.store(d); LS.set('pepmh_mode', 'remote');
+    registrarAuditoria('login_sucesso', { origem: 'face_id' });
     await boot();
   } finally { el.disabled = false; }
 });

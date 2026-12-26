@@ -131,3 +131,12 @@ Atalho **opcional** de entrada: a senha continua valendo e as regras de cadastro
 - **Responsável (master):** em **Editar paciente** → "Face ID do paciente" e na **Equipe** (botão "Face ID") vê os aparelhos de qualquer pessoa da clínica e remove um ou todos. A senha não muda.
 - **Privacidade (LGPD):** usa passkeys (WebAuthn). O rosto/digital nunca sai do aparelho; o banco guarda só a chave pública (`user_passkeys`).
 - Banco: migração `20261130_face_id_passkeys.sql`. Servidor: função `supabase/functions/passkey` (sem verificação de JWT no gateway; ela confere a sessão por conta própria). As chaves ficam presas ao domínio `mhcuidar.com.br`.
+
+## Auditoria clínica de acesso e uso (26/12/2026)
+Tela **Auditoria e Uso** (`#/auditoria`), só do administrador master (menu ao lado de "Clínicas aguardando aprovação"), com filtro Hoje/7/30 dias: equipe ativa, entradas e falhas, prontuários abertos (quem + ID interno do paciente, **sem nome**), pacientes criados/editados/excluídos, consultas marcadas/canceladas por clínica, medicações mais buscadas e sem resultado, cadastros de clínica recentes, aprovados que nunca entraram e eventos por tipo.
+- Só metadado (quem, quando, qual registro pelo ID): nunca nome/CPF/telefone/e-mail de paciente, diagnóstico, texto clínico, conteúdo de receita, motivo de consulta, senha ou token. IP só como hash. Paciente não gera evento de uso (login dele conta sem e-mail nem ID).
+- Cadastro de clínica, paciente, consulta e documento/receita entram por gatilho no banco (não forjáveis pela tela); login, prontuário aberto, busca de medicações, agenda e telas da equipe pela função `auditoria_registrar`, com o papel resolvido no banco. Falha de registro nunca quebra login, agenda, prontuário ou prescrição.
+- Leitura só do master de plataforma (`auditoria_resumo`): a tabela `eventos_auditoria` fica com RLS e sem política de leitura — nenhuma clínica vê log de outra, e nesta versão nem a própria clínica vê.
+- Retenção: auditoria de prontuário fica guardada, **sem limpeza automática**; o prazo de guarda é decisão pendente.
+- Banco: migração aditiva `supabase/migrations/20261226_auditoria_clinica.sql` (projeto pepmh, SQL Editor). Sem ela, o sistema funciona igual, a tela avisa que falta aplicar e nenhum evento é gravado.
+- Testes: `node scripts/test-auditoria.mjs` (25 ok) e `node scripts/test-auditoria-pg.mjs` (Postgres descartável via PGlite, 84 ok nos cenários sem tabela e com tabela parcial antiga).

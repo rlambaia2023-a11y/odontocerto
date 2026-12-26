@@ -6,7 +6,7 @@ const NAV = [
   ['sep', 'Gestão'], ['financeiro', '#/financeiro', 'money', 'Financeiro'], ['contabil', '#/contabil', 'calc', 'Contábil', 'clin'], ['precificador', '#/precificador', 'tag', 'Precificador'],
   ['convenios', '#/convenios', 'building', 'Convênios'], ['relatorios', '#/relatorios', 'chart', 'Relatórios'], ['estoque', '#/estoque', 'box', 'Estoque'],
   ['sep', 'Relacionamento'], ['marketing', '#/marketing', 'mega', 'Marketing'], ['crm', '#/crm', 'crm', 'CRM'], ['ideias', '#/ideias', 'bulb', 'Central de ideias'],
-  ['sep', ''], ['ajuda', '#/ajuda', 'chat', 'Preciso de ajuda', 'ajuda'], ['suporte', '#/suporte-remoto', 'globe', 'Pedidos de suporte', 'sup'], ['aprovacao', '#/aprovacao-clinicas', 'check', 'Clínicas aguardando aprovação', 'master'], ['config', '#/configuracoes', 'gear', 'Configurações'],
+  ['sep', ''], ['ajuda', '#/ajuda', 'chat', 'Preciso de ajuda', 'ajuda'], ['suporte', '#/suporte-remoto', 'globe', 'Pedidos de suporte', 'sup'], ['aprovacao', '#/aprovacao-clinicas', 'check', 'Clínicas aguardando aprovação', 'master'], ['auditoria', '#/auditoria', 'chart', 'Auditoria e Uso', 'master'], ['config', '#/configuracoes', 'gear', 'Configurações'],
 ];
 const PNAV = [
   ['inicio', '#/', 'home', 'Início'], ['agendar', '#/agendar', 'plus', 'Marcar consulta'], ['consultas', '#/consultas', 'cal', 'Minhas consultas'],
@@ -335,7 +335,10 @@ async function boot() {
   app.innerHTML = '<div class="loading">Abrindo o PEPMH…</div>';
   try {
     const ctx = await loadContext();
-    if (ctx === 'pendente' || ctx === 'recusada') { app.innerHTML = fv(pendingClinicScreen(ctx)); return; }
+    if (ctx === 'pendente' || ctx === 'recusada') {
+      registrarAuditoria('login_falha', { motivo: ctx === 'recusada' ? 'cadastro_recusado' : 'aguardando_aprovacao', origem: 'entrar' });
+      app.innerHTML = fv(pendingClinicScreen(ctx)); return;
+    }
     if (ctx === 'orphan') { app.innerHTML = fv(orphanScreen()); return; }
     if (!ctx) { LS.del('pepmh_auth'); LS.del('pepmh_mode'); S.clinic = null; renderAuth(); return; }
   } catch (e) {

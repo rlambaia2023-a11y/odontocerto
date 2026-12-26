@@ -18,6 +18,8 @@ const tabsFor = () => isClinical() ? TABS.filter(([k]) => !['odontograma', 'peri
 route('/paciente/:id', async ({ id }, q) => {
   const allowed = tabsFor().map(t => t[0]); let tab = q.get('tab') || allowed[0]; if (!allowed.includes(tab)) tab = allowed[0];
   const p = await db.get('patients', id); if (!p) return html`<div class="card empty">Paciente não encontrado. <a href="#/pacientes">Voltar</a></div>`;
+  /* auditoria clínica: quem abriu o prontuário, só o ID do paciente (nunca o nome) */
+  registrarAuditoria('prontuario_aberto', { paciente_id: p.id, clinic_id: S.clinic?.id, tela: 'prontuario' });
   const content = await (TABRENDER[tab] || TABRENDER.resumo)(p, q);
   return html`
   <div class="pagehead"><div class="row"><a class="btn sm back" href="#/pacientes">${icon('back')}</a><h1>Prontuário do paciente</h1></div></div>

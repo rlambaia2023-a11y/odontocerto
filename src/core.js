@@ -208,6 +208,73 @@ function traduzErro(m) {
   return m;
 }
 
+/* ---------- auditoria clínica de acesso e uso (só o master lê; ver #/auditoria) ----------
+   Registra no banco (função auditoria_registrar, migração
+   20261226_auditoria_clinica.sql) quem entrou, quem tentou e não conseguiu,
+   prontuário aberto (só o ID do paciente), busca de medicações e telas da
+   equipe. Só metadado: nunca senha, token, nome/CPF/telefone de paciente nem
+   conteúdo clínico. Falha ao registrar nunca quebra a tela: sem a migração
+   aplicada no Supabase, o registro simplesmente não acontece. */
+/* auditoria:inicio */
+function dispositivoResumido(ua) {
+  const u = String(ua || '');
+  if (!u) return null;
+  const tipo = /iPhone|Android.*Mobile|Mobile/i.test(u) ? 'celular' : /iPad|Tablet/i.test(u) ? 'tablet' : 'computador';
+  const nav = /Edg\//.test(u) ? 'Edge' : /OPR\/|Opera/.test(u) ? 'Opera' : /Chrome\//.test(u) ? 'Chrome' : /Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : 'navegador';
+  const so = /iPhone|iPad|iOS/.test(u) ? 'iOS' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /Macintosh|Mac OS/.test(u) ? 'macOS' : /Linux/.test(u) ? 'Linux' : '';
+  return [tipo, nav, so].filter(Boolean).join(' · ');
+}
+/* só chaves conhecidas e valor simples: senha/token/nome de paciente não têm como ir */
+function detalheAuditoriaLimpo(d) {
+  const out = {};
+  for (const k of ['clinic_id', 'paciente_id', 'consulta_id', 'documento_id']) {
+    const v = d?.[k];
+    if (typeof v === 'string' && /^[0-9a-fA-F-]{36}$/.test(v)) out[k] = v.toLowerCase();
+  }
+  for (const k of ['motivo', 'origem', 'tela', 'status', 'tipo_documento', 'acao']) {
+    const v = d?.[k];
+    if (typeof v === 'string' && v) out[k] = v.replace(/[^a-zA-Z0-9_ -]/g, '').slice(0, 40);
+  }
+  if (typeof d?.termo === 'string' && d.termo.trim()) out.termo = d.termo.trim().slice(0, 80);
+  if (typeof d?.resultados === 'number' && Number.isFinite(d.resultados)) out.resultados = Math.max(0, Math.floor(d.resultados));
+  return out;
+}
+/* telas principais da equipe que viram evento de uso (paciente não gera) */
+function telaAuditoria(nav) {
+  return ['inicio', 'agenda', 'minha', 'pacientes', 'prescrever', 'medicacoes',
+    'financeiro', 'relatorios', 'config', 'aprovacao', 'auditoria'].includes(nav) ? nav : null;
+}
+/* auditoria:fim */
+const AUD_ULTIMO = {};
+function sessaoAuditoria() {
+  try {
+    let v = sessionStorage.getItem('mh_aud_sess');
+    if (!v) { v = uid(); sessionStorage.setItem('mh_aud_sess', v); }
+    return v;
+  } catch { return null; }
+}
+function registrarAuditoria(tipo, detalhe = {}, email = null) {
+  try {
+    if (isDemo() || !(CFG.url && CFG.key)) return Promise.resolve();
+    /* tela/agenda/prontuário repetidos em poucos minutos viram um evento só */
+    if (['tela_visitada', 'agenda_aberta', 'prontuario_aberto'].includes(tipo)) {
+      const k = tipo + ':' + (detalhe.tela || detalhe.paciente_id || '');
+      if (Date.now() - (AUD_ULTIMO[k] || 0) < 5 * 60000) return Promise.resolve();
+      AUD_ULTIMO[k] = Date.now();
+    }
+    const auth = LS.get('pepmh_auth');
+    return fetch(CFG.url + '/rest/v1/rpc/auditoria_registrar', {
+      method: 'POST', keepalive: true,
+      headers: { apikey: CFG.key, Authorization: 'Bearer ' + (auth?.access_token || CFG.key), 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        p_tipo: tipo, p_detalhe: detalheAuditoriaLimpo(detalhe),
+        p_dispositivo: dispositivoResumido(navigator.userAgent),
+        p_sessao: sessaoAuditoria(), p_email: email,
+      }),
+    }).catch(() => { });
+  } catch { return Promise.resolve(); }
+}
+
 /* ---------- autenticação ---------- */
 const Auth = {
   async call(path, body) {
@@ -217,9 +284,19 @@ const Auth = {
     return data;
   },
   store(d) { LS.set('pepmh_auth', { access_token: d.access_token, refresh_token: d.refresh_token, expires_at: Date.now() + (d.expires_in || 3600) * 1000, user: d.user }); },
-  async signIn(email, password) {
-    let d; try { d = await Auth.call('token?grant_type=password', { email, password }); } catch (e) { await Auth.guardFail(email, e); throw e; }
+  async signIn(email, password, opts = {}) {
+    let d;
+    try { d = await Auth.call('token?grant_type=password', { email, password }); }
+    catch (e) {
+      if (!opts.semAuditoria) registrarAuditoria('login_falha', {
+        motivo: /bloqueada depois de 5 senhas/.test(e.message) ? 'bloqueada'
+          : /Confirme seu e-mail/.test(e.message) ? 'sem_confirmacao' : 'credenciais',
+        origem: 'entrar',
+      }, String(email || '').trim().toLowerCase());
+      await Auth.guardFail(email, e); throw e;
+    }
     Auth.store(d); LS.set('pepmh_mode', 'remote');
+    if (!opts.semAuditoria) registrarAuditoria('login_sucesso', { origem: 'entrar' });
     // login certo zera o contador de senhas erradas (só conta de paciente tem contador)
     fetch(CFG.url + '/rest/v1/rpc/login_guard_ok', { method: 'POST', headers: { apikey: CFG.key, Authorization: 'Bearer ' + d.access_token, 'Content-Type': 'application/json' }, body: '{}' }).catch(() => { });
   },
@@ -241,7 +318,7 @@ const Auth = {
       catch { const e = new Error('Sem conexão com a internet.'); e.net = true; throw e; }
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(traduzErro(j.message || j.msg || 'Não foi possível criar a conta.'));
-      await Auth.signIn(String(email).trim(), password);
+      await Auth.signIn(String(email).trim(), password, { semAuditoria: true }); // login do cadastro não conta como entrada
       // paciente recém-cadastrado: o código de confirmação do e-mail sai automaticamente na primeira tela (pages-portal: evAuto)
       if (meta.patient_code || meta.book_slug) LS.set('pepmh_ev_auto', 1);
       return true;
@@ -250,7 +327,7 @@ const Auth = {
   },
   async refresh() { try { const a = LS.get('pepmh_auth'); const d = await Auth.call('token?grant_type=refresh_token', { refresh_token: a.refresh_token }); Auth.store(d); return true; } catch (e) { if (!(e instanceof TypeError) && !e.net) LS.del('pepmh_auth'); return false; } },
   async recover(email) { await Auth.call('recover?redirect_to=' + encodeURIComponent(location.origin + '/'), { email }); },
-  signOut() { const a = LS.get('pepmh_auth'); if (a && !isDemo()) fetch(CFG.url + '/auth/v1/logout', { method: 'POST', headers: { apikey: CFG.key, Authorization: 'Bearer ' + a.access_token } }).catch(() => { }); LS.del('pepmh_auth'); LS.del('pepmh_mode'); location.hash = '#/'; location.reload(); },
+  signOut() { const a = LS.get('pepmh_auth'); if (a && !isDemo()) { registrarAuditoria('logout', { origem: 'sair' }); fetch(CFG.url + '/auth/v1/logout', { method: 'POST', headers: { apikey: CFG.key, Authorization: 'Bearer ' + a.access_token } }).catch(() => { }); } LS.del('pepmh_auth'); LS.del('pepmh_mode'); location.hash = '#/'; location.reload(); },
   userId() { return isDemo() ? (LS.get('pepmh_demo_user') || 'demo-user') : LS.get('pepmh_auth')?.user?.id; },
 };
 
@@ -565,6 +642,7 @@ async function router() {
   let r = list.find(r => r.re.test(h)) || list[0];
   if (S.mode === 'staff' && ADM_NAV.includes(r.nav) && !isAdmin()) r = { nav: r.nav, fn: async () => html`<div class="card empty">${icon('money')}<h2>Área de gestão</h2><p class="muted">Financeiro, relatórios e demais telas de gestão ficam com o responsável pela clínica e a recepção.</p><a class="btn" href="#/">Voltar ao início</a></div>` };
   const params = h.match(r.re)?.groups || {};
+  if (S.mode === 'staff' && telaAuditoria(r.nav)) registrarAuditoria('tela_visitada', { tela: r.nav, clinic_id: S.clinic?.id });
   document.body.classList.remove('menu-open'); closeModal();
   renderShell(r.nav);
   const view = document.getElementById('view'); view.innerHTML = '<div class="loading">Carregando…</div>';

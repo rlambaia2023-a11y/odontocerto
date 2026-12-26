@@ -112,6 +112,7 @@ async function medBuscar(pagina = 1) {
   box.innerHTML = fv(html`<div class="card"><p class="muted" style="margin:0">Buscando na ANVISA… Se o servidor acabou de reiniciar, a base de medicamentos é preparada em segundo plano e esta busca espera no máximo alguns segundos.</p></div>`);
   try {
     const d = await medicacoesApi('buscar', { termo: MED.termo, tipo: MED.tipo, pagina, tamanho: MED.tamanho });
+    if (pagina === 1) registrarAuditoria('busca_medicacoes', { termo: MED.termo, resultados: d.total, origem: MED.tipo, clinic_id: S.clinic?.id });
     box.innerHTML = fv(medResultados(d));
   } catch (e) {
     box.innerHTML = fv(html`<div class="card empty">${icon('search')}<h2>Não foi possível buscar agora</h2>

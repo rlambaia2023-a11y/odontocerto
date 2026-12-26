@@ -111,6 +111,7 @@ async function resolvePatient(d, extra = {}) {
 /* ---------- AGENDA ---------- */
 function agendaPage(mine) {
   return async (_, q) => {
+    registrarAuditoria('agenda_aberta', { tela: mine ? 'minha_agenda' : 'agenda', clinic_id: S.clinic?.id });
     const d = q.get('d') ? parseYmd(q.get('d')) : startOfDay(new Date()); const view = q.get('v') || (innerWidth > 900 ? 'semana' : 'dia');
     const pro = mine ? Auth.userId() : (q.get('pro') || '');
     const from = view === 'semana' ? addDays(d, -((d.getDay() + 6) % 7)) : d; const to = addDays(from, view === 'semana' ? 7 : 1);
